@@ -1,52 +1,41 @@
-function [b_eig, G, dt] = OGSE_GradGen(f,niso,ndir,Np,shape,Gmax,Smax,tsep,ttotal)
-% [G, b] = OGSE_GradGen(f,niso,ndir,Np,Gmax,shape,tsep)
+function [out] = OGSE_GradGen(params)
+% [out] = OGSE_GradGen(params)
 %
-%  ndir = number of directions.
-%  niso = number of isotropic ones
-%
-%  f = OGSE frequency (Hz)
-%  Np = number of periods per side of 180 deg pulse
-%  Gmax = max grad (mT/m)
-%  Smax = max slew (T/m/s)
-%  tsep = time for 180 pulse (ms)
-%  shape = gradient shape. One of {'trap','box','cos'}
-%  ttotal = time available for diff grads on each side of 180. Only used for f=0 (otherwise its defined by Np and f) (ms)
+%  out = struct with all outputs
+%  params: struct with fields:
+%   f = OGSE frequency (Hz)
+%   Np = number of periods per side of 180 deg pulse
+%   Gmax = max grad (mT/m)
+%   Smax = max slew (T/m/s)
+%   tsep = time for 180 pulse (ms)
+%   shape = gradient shape. One of {'trap','box','cos'}
+%   ttotal = time available for diff grads on each side of 180. Only used for f=0 (otherwise its defined by Np and f) (ms)
 
-  if (nargin < 8) || isempty(tsep)
-    tsep = 6;
-  end
-  if (nargin < 6) || isempty(Gmax)
-    Smax = 400; % AC84
-  end
-  if (nargin < 6) || isempty(Gmax)
-    Gmax = 80; % AC84
-  end
-  if (nargin < 5) || isempty(shape)
-    shape = 'box';
-  end
-  if (nargin < 4) || isempty(Np) || (Np<2)
-    Np = 2;
-  end
+  % Set any missing fields
+  params = setDefaults(params);
+
+  % Set values based on scheme (or lack thereof)
+  params = setScheme(params);
 
   % Define constants
-  dt = 1e-6; % time resolution in sec
   gam = 2*pi*42.576e6;
+  dt = params.dt;
 
   % Define basic shapes
-  if f>0
-    if f<10
+  if params.f>0
+    if params.f<10
       warning('Very small requested frequency will lead to massive TE')
     end
-    switch shape
+    switch params.shape
       case 'box'
-        quarterPeriod1 = ones(round(1/(4*f)/dt),1);
+        quarterPeriod1 = ones(round(1/(4*params.f)/dt),1);
         quarterPeriod2 = quarterPeriod1;
-        halfPeriod = ones(2*round(1/(4*f)/dt),1);
+        halfPeriod = ones(2*round(1/(4*params.f)/dt),1);
       case 'cos'
-        t = linspace(0,pi/2,round(1/(4*f)/dt)+1).';
+        t = linspace(0,pi/2,round(1/(4*params.f)/dt)+1).';
         t = t(1:end-1);
         quarterPeriod1 = cos(t);
-        t = linspace(-pi/2,0,round(1/(4*f)/dt)+1).';
+        t = linspace(-pi/2,0,round(1/(4*params.f)/dt)+1).';
         t = t(1:end-1);
         quarterPeriod2 = cos(t);
         halfPeriod = [quarterPeriod2; quarterPeriod1];
@@ -56,36 +45,46 @@ function [b_eig, G, dt] = OGSE_GradGen(f,niso,ndir,Np,shape,Gmax,Smax,tsep,ttota
   end
 
   % Build waveforms
-  Nsep = round(tsep/1000/dt);
-  Ntotal = round(ttotal/1000/dt);
-  G = cell(niso+ndir,1);
+  Nsep = round(params.tsep/1000/dt);
+  Ntotal = round(params.ttotal/1000/dt);
+  G = cell(params.niso+params.ndir,1);
   ntot = 1;
   % isotropic
-  if f==0
-    % Here Nsep is assumed to be the total time for diff grad.
-    Giso = genIsoF0(Nsep,Ntotal,shape,Gmax,Smax,dt);
-  else
-    Giso = genIsoBaron(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np);
+  if params.niso>0
+    if (params.f==0)
+      % Here Nsep is assumed to be the total time for diff grad.
+      Giso = genIsoF0(Nsep,Ntotal,params.shape,params.Gmax,params.Smax,dt);
+    else
+      Giso = params.isofcn(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,params.Np);
+    end
   end
-  for n=1:niso
+  for n=1:params.niso
     G{ntot} = Giso;
     ntot = ntot+1;
   end
   % linear
-  if f==0
+  if params.f==0
     % TODO: make b an input, so that this can be designed properly.
     Gbase = [ones(Ntotal,1); zeros(Nsep,1); -ones(Ntotal,1)];
-    if niso>0
+    if params.niso>0
       % Make b same as isotropic
       Gfact = sqrt(sum(cumsum(Giso(:,1)).^2)/sum(cumsum(Gbase(:,1)).^2));
       Gbase = Gfact*Gbase;
     end
   else
-    Gbase = genCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np);
+    Gbase = genCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,params.Np);
   end
   % Make length same as isotropic
-  Gbase = [Gbase; zeros(size(Giso,1)-size(Gbase,1),1)];
-  switch ndir
+  if params.niso > 0
+    Gbase = [Gbase; zeros(size(Giso,1)-size(Gbase,1),1)];
+  end
+  switch params.scheme
+  case 'x'
+    G{ntot} = [Gbase, zeros(length(Gbase),1), zeros(length(Gbase),1)];
+  case 'y'
+    G{ntot} = [zeros(length(Gbase),1), Gbase, zeros(length(Gbase),1)];
+  case 'z'
+    G{ntot} = [zeros(length(Gbase),1), zeros(length(Gbase),1), Gbase];
   case 4
     G{ntot} = [Gbase, Gbase, Gbase];
     G{ntot+1} = [Gbase, Gbase, -Gbase];
@@ -95,19 +94,20 @@ function [b_eig, G, dt] = OGSE_GradGen(f,niso,ndir,Np,shape,Gmax,Smax,tsep,ttota
   end
 
   % Switch G to SI units and compute b
-  b_eig = zeros(length(G),3);
+  out.b_mat = cell(length(G),1);
+  out.b_eig = zeros(length(G),3);
+  out.b = zeros(length(G),1);
   for n=1:length(G)
-    G{n} = G{n}*Gmax/1000; % SI units
+    G{n} = G{n}*params.Gmax/1000; % SI units
     k = gam*cumsum(G{n},1)*dt;
-    b_mat = dt*(k'*k);
-    b_eig(n,:) = eig(b_mat);
-    %b(n) = sum(diag(b_mat))/10^6; % s/mm^2
+    out.b_mat{n} = dt*(k'*k)/10^6; % s/mm^2
+    out.b_eig(n,:) = eig(out.b_mat{n}); % s/mm^2
+    out.b(n) = sum(diag(out.b_mat{n})); % s/mm^2
   end
 
-  % figure
-  % for n=1:size(G,2)
-  %   subplot(size(G,2),1,n), plot(dt*1000*(1:size(G,1)),G(:,n))
-  % end
+  % Save outputs
+  out.params = params;
+  out.G = G;
 
 end
 
@@ -145,6 +145,7 @@ function G = genFamedCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np)
     Gy = [Gy;sgny*halfPeriod];
     sgny = -sgny;
   end
+  Gx = [Gx;Gx0];
   Gy = [Gy;sgny*quarterPeriod2];
   Gz = Gy;
   % Add in second half
@@ -208,24 +209,57 @@ function b = calcb(G,dt)
   b = dt*sum(k.*k);
 end
 
+function params = setDefaults(params)
+  if (~isfield(params,'niso')) || isempty(params.niso)
+    params.niso = 0;
+  end
+  if (~isfield(params,'ndir')) || isempty(params.ndir)
+    params.ndir = 0;
+  end
+  if (~isfield(params,'tsep')) || isempty(params.tsep)
+    params.tsep = 6;
+  end
+  if (~isfield(params,'tsep')) || isempty(params.tsep)
+    params.tsep = 6;
+  end
+  if (~isfield(params,'ttotal')) || isempty(params.ttotal)
+    params.ttotal = 0;
+  end
+  if (~isfield(params,'Smax')) || isempty(params.Smax)
+    params.Smax = 350; % AC84
+  end
+  if (~isfield(params,'Gmax')) || isempty(params.Gmax)
+    params.Gmax = 70; % AC84
+  end
+  if (~isfield(params,'shape')) || isempty(params.shape)
+    params.shape = 'box';
+  end
+  if (~isfield(params,'Np')) || isempty(params.Np) || (params.Np<2)
+    if params.Np<2
+      warning('params.Np was < 2. Setting to 2.')
+    end
+    params.Np = 2;
+  end
+  if (~isfield(params,'dt')) || isempty(params.dt)
+    params.dt = 1e-6; % time resolution in sec
+  end
+  if ~isfield(params,'scheme')
+    params.scheme = params.ndir; % Allows for named schemes with multiple f,b, etc.
+  end
+  if ~isfield(params,'isotype')
+    params.isotype = 'new1';
+  end
+end
 
-
-
-
-
-
-
-
-
-
-% qp = ones(100,1);
-% hp = ones(200,1);
-% p = [qp; -hp; qp];
-% nz = 100;
-% %sig1 = [p;p;zeros(nz,1);p;p];
-% %sig2 = [p;-p;zeros(nz,1);p;p];
-% sig1 = [p;zeros(nz,1);p];
-% sig2 = [p;zeros(nz,1);-p];
-% f1 = fft(cumsum(sig1),10*length(sig1));
-% f2 = fft(cumsum(sig2),10*length(sig2));
-% figure, plot(abs(f1).^2); hold('all'); plot(abs(f2).^2)
+function params = setScheme(params)
+  switch params.scheme
+  case {'x','y','z'}
+    params.ndir = 1;
+  end
+  switch params.isotype
+  case 'FAMEDcos'
+    params.isofcn = @(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np) genFamedCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np);
+  case 'new1'
+    params.isofcn = @(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np) genIsoBaron(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np);
+  end
+end

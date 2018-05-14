@@ -1,3 +1,4 @@
 *.bfloat
 *.csv
 *tmp*
+*.mat

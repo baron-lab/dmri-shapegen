@@ -2,59 +2,51 @@
 % oscillation freq is increased for typical clinical params
 % TODO: add in f=0 case
 
+addpath('../')
+
 Nb = 6;
 doComps = 1;
-diff = '1.6E-9';
+D0 = 1.6; % Intrinsic diffusion coefficient = D0 * 10^-9 m^2/s
 
 % Run simulation for substrates, saving traj files
 savepath = '/media/cbaron/baron1_local1/cbaron/data/camino/';
 
-% Free diffusion
-% name_f = 'free_Dur15_walk100_tmax3';
-% if ~exist([savepath, name_f, '.traj'], 'file')
-%   cmd = sprintf('datasynth -walkers 100000 -tmax 3000 -p 0.0 -voxels 1 -initial uniform -duration 0.15 -trajfile %s.traj',...
-%     [savepath,name_f] );
-%   system(cmd);
-% end
+% Basic Sim params
+Nwalk = 100000;
+Ntime = 3000;
 
-% Cylinders
+% Cylinders params
 volRatio = 0.75;
-rad = 10;
+rad = 1;
 sep = 2*rad*sqrt(pi/(6*tan(pi/6)*volRatio));
-% name_5e = sprintf('cylRadExtra%d_Vol%d_Dur15_walk100_tmax3', rad, volRatio*100);
-% if ~exist([savepath, name_5e, '.traj'], 'file')
-%   cmd = 'datasynth -walkers 100000 -tmax 3000 -p 0.0 -voxels 1 -initial extra -duration 0.15 ';
-%   cmd = sprintf('%s-geometry cylinder -packing HEX -cylinderrad %.2fE-6 -cylindersep %.2fE-6', cmd, rad, sep);
-%   cmd = [cmd, sprintf(' -trajfile %s.traj', [savepath,name_5e])];
-%   system(cmd);
-% end
-% name_5i = sprintf('cylIntraRad%d_Vol%d_Dur15_walk100_tmax3', rad, volRatio*100);
-% if ~exist([savepath, name_5i, '.traj'], 'file')
-%   cmd = 'datasynth -walkers 100000 -tmax 3000 -p 0.0 -voxels 1 -initial intra -duration 0.15 ';
-%   cmd = sprintf('%s-geometry cylinder -packing HEX -cylinderrad %.2fE-6 -cylindersep %.2fE-6', cmd, rad, sep);
-%   cmd = [cmd, sprintf(' -trajfile %s.traj', [savepath,name_5i])];
-%   system(cmd);
-% end
 
-
-cmd0 = sprintf('datasynth -walkers 100000 -tmax 3000 -p 0.0 -voxels 1 -schemefile tmp.scheme -diffusivity %s ', diff);
+% Sim commands
+cmd0 = sprintf('datasynth -walkers %d -tmax %d -p 0.0 -voxels 1 -diffusivity %.1fE-9 ', Nwalk, Ntime, D0);
 cmdF = [cmd0, '-substrate empty -initial uniform'];
-cmdCI = [cmd0,  sprintf('-initial intra -geometry cylinder -packing HEX -cylinderrad %.2fE-6 -cylindersep %.2fE-6', rad, sep)];
-cmdCE = [cmd0,  sprintf('-initial extra -geometry cylinder -packing HEX -cylinderrad %.2fE-6 -cylindersep %.2fE-6', rad, sep)];
+cmdCI = [cmd0,  sprintf('-initial intra -geometry cylinder -packing HEX -cylinderrad %.2fE-6 -cylindersep %.2fE-6 ', rad, sep)];
+cmdCE = [cmd0,  sprintf('-initial extra -geometry cylinder -packing HEX -cylinderrad %.2fE-6 -cylindersep %.2fE-6 ', rad, sep)];
 
-addpath('../')
+% Gradient waveform params
+bmax = 10000; % max b to simulate.
 df = 15;
 fVals = df*[0,2:6];
-%fVals = df*[2:6];
 params.niso = 1;
 params.ndir = 4;
 params.shape = 'box';
-params.Gmax = 80;
+params.Gmax = 300;
 params.Smax = 400;
 params.tsep = 6;
 params.ttotal = 1.5*1000/(2*df); % Time for diff grad on one side
 params.dt = 1e-6;
 nAll=1;
+
+% Savenames for output
+svname_b = sprintf('_D%d_W%d_T%d_G%d_S%d', round(10*D0), round(Nwalk/1000), Ntime, round(params.Gmax), round(params.Smax));
+svnameF = ['Free', svname_b];
+svnameCI = [sprintf('CylI_R%d_V%d', round(rad), round(100*volRatio)), svname_b];
+svnameCE = [sprintf('CylE_R%d_V%d', round(rad), round(100*volRatio)), svname_b];
+
+% Set up params for each freq
 clear bAll fAll savenameAll*
 for f = fVals
   params.f = f;
@@ -62,46 +54,48 @@ for f = fVals
   out = OGSE_GradGen(params);
   G_b = [];
   b_mat = [];
+  if max(out.b) > 10000
+    out.G = cellfun(@(x)x*sqrt(10000/max(out.b)), out.G, 'UniformOutput', 0);
+    out.b_mat = cellfun(@(x)x*sqrt(10000/max(out.b)), out.b_mat, 'UniformOutput', 0);
+  end
   for nb = 1:Nb
     G_t = cellfun(@(x)x*sqrt(nb/Nb), out.G, 'UniformOutput', 0); % Linear scaling of b
     G_b = [G_b;G_t]; % append all b together
     b_mat = [b_mat; cellfun(@(x)x*nb/Nb, out.b_mat, 'UniformOutput', 0)];
   end
-  % Run camino simulation
-  saveGforCamino('tmp.scheme', G_b, params.dt);
-  saveAdd = sprintf('_f%d', f);cmd0 = 'datasynth -walkers 100000 -tmax 3000 -p 0.0 -voxels 1 -schemefile tmp.scheme -diffusivity %s ';
-  -substrate empty -initial uniform';
+  saveGforCamino(sprintf('tmp%d.scheme', f), G_b, params.dt);
   bAll{nAll} = b_mat;
   fAll(nAll) = f;
-
-  savenameAllF{nAll} = ['results/', name_f, saveAdd, '.bfloat'];
-  savenameAll5i{nAll} = ['results/', name_5i, saveAdd, '.bfloat'];
-  savenameAll5e{nAll} = ['results/', name_5e, saveAdd, '.bfloat'];
-  if doComps
-    cmd = sprintf('scan -trajfile %s.traj -schemefile tmp.scheme > %s', [savepath,name_f], savenameAllF{nAll});
-    system(cmd);
-    cmd = sprintf('scan -trajfile %s.traj -schemefile tmp.scheme > %s', [savepath,name_5i], savenameAll5i{nAll});
-    system(cmd);
-    cmd = sprintf('scan -trajfile %s.traj -schemefile tmp.scheme > %s', [savepath,name_5e], savenameAll5e{nAll});
-    system(cmd);
-  end
-
+  savenameAllF{nAll} = ['results/', svnameF, sprintf('_F%d.bfloat',f)];
+  savenameAllCI{nAll} = ['results/', svnameCI, sprintf('_F%d.bfloat',f)];
+  savenameAllCE{nAll} = ['results/', svnameCE, sprintf('_F%d.bfloat',f)];
   nAll = nAll+1;
 end
 
-dataFree = zeros(1+Nb*(params.niso+params.ndir), length(savenameAllF));
-data5i = zeros(1+Nb*(params.niso+params.ndir), length(savenameAll5i));
-data5e = zeros(1+Nb*(params.niso+params.ndir), length(savenameAll5e));
+% Use a parfor, because camino is not multithreaded
+if doComps
+  parfor nf = 1:length(fVals)
+    system([cmdF, sprintf(' -schemefile tmp%d.scheme > %s', fVals(nf), savenameAllF{nf})]);
+    system([cmdCI, sprintf(' -schemefile tmp%d.scheme > %s', fVals(nf), savenameAllCI{nf})]);
+    system([cmdCE, sprintf(' -schemefile tmp%d.scheme > %s', fVals(nf), savenameAllCE{nf})]);
+  end
+end
+
+% Extract Camino output
+dataF = zeros(1+Nb*(params.niso+params.ndir), length(savenameAllF));
+dataCI = zeros(1+Nb*(params.niso+params.ndir), length(savenameAllCI));
+dataCE = zeros(1+Nb*(params.niso+params.ndir), length(savenameAllCE));
 for n=1:length(savenameAllF)
   fid = fopen(savenameAllF{n});
-  dataFree(:,n) = fread(fid, inf, 'float', 0, 'b');
+  dataF(:,n) = fread(fid, inf, 'float', 0, 'b');
   fclose(fid);
-  fid = fopen(savenameAll5i{n});
-  data5i(:,n) = fread(fid, inf, 'float', 0, 'b');
+  fid = fopen(savenameAllCI{n});
+  dataCI(:,n) = fread(fid, inf, 'float', 0, 'b');
   fclose(fid);
-  fid = fopen(savenameAll5e{n});
-  data5e(:,n) = fread(fid, inf, 'float', 0, 'b');
+  fid = fopen(savenameAllCE{n});
+  dataCE(:,n) = fread(fid, inf, 'float', 0, 'b');
   fclose(fid);
 end
 
-save data data* bAll fAll Nb fVals
+
+save(sprintf('data_R%d_G%d', rad, params.Gmax), 'data*', 'bAll', 'fAll', 'Nb', 'fVals')

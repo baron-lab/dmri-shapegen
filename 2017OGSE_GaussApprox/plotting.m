@@ -1,9 +1,10 @@
-load data
+%load data_R10_G80
+load data_R10_G300
 
 ndir = length(bAll{1})/Nb;
 bAllnet = zeros(length(bAll),ndir,Nb);
 
-names = {'dataFree','data5i','data5e'};
+names = {'dataF','dataCI','dataCE'};
 figure
 for nn = 1:length(names)
   eval(sprintf('data_t = %s;',names{nn}));
