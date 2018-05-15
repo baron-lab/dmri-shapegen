@@ -15,10 +15,6 @@ function [out] = OGSE_GradGen(freq, Nper, params)
 %   ttotal = time available for diff grads on each side of 180. Only used for f=0 (otherwise its defined by Np and f) (ms)
 
 
-% TODO: change Nper to total Nper over both sides of 180.
-% TODO: b-values aren't matching when linear has less than 3 channels on at once.
-% TODO: use the quarterPeriod1, etc to create a gradient lobes for iso when f=0.
-
   % Set any missing inputs
   if nargin < 3
     params = [];
@@ -49,33 +45,45 @@ function [out] = OGSE_GradGen(freq, Nper, params)
     if freq<10
       warning('Very small requested frequency will lead to massive TE')
     end
-    quartper = round(1/(4*freq)/dt);
+    subLength = round(1/(4*freq)/dt);
   else
-
-    quartper = round(params.ttotal/(1000*4*dt));
+    % Make is so "halfPeriod" creates a lobe 1/6th allowed duration
+    subLength = round(params.ttotal/(1000*12*dt));
   end
   switch params.shape
     case 'box'
-      quarterPeriod1 = ones(quartper,1);
+      quarterPeriod1 = ones(subLength,1);
       quarterPeriod2 = quarterPeriod1;
-      halfPeriod = ones(2*quartper,1);
+      halfPeriod = ones(2*subLength,1);
+      fullLobe = ones(6*subLength,1); % Only used when f=0
     case 'trap'
-      error('TODO!')
+      ramptime = round(params.Gmax/params.Smax/1000/dt/2)*2;
+      ramp = linspace(0,1,ramptime+1);
+      ramp1 = ramp(1:end-1).';
+      ramp2 = flipdim(ramp(2:end),1).';
+      if subLength-3*ramptime/2 < 0
+        error('TODO: either have code account for long ramptime or change params')
+      end
+      quarterPeriod1 = [ramp1;ones(subLength-3*ramptime/2,1);ramp2];
+      quarterPeriod2 = quarterPeriod1;
+      halfPeriod = [ramp1;ones(2*subLength-2*ramptime,1);ramp2];
+      fullLobe = [ramp1;ones(6*subLength-2*ramptime,1);ramp2]; % Only used when f=0
     case 'cos'
-      t = linspace(0,pi/2,quartper+1).';
+      t = linspace(0,pi/2,subLength+1).';
       t = t(1:end-1);
       quarterPeriod1 = cos(t);
-      t = linspace(-pi/2,0,quartper+1).';
+      t = linspace(-pi/2,0,subLength+1).';
       t = t(1:end-1);
       quarterPeriod2 = cos(t);
       halfPeriod = [quarterPeriod2; quarterPeriod1];
+      t = linspace(0,pi,6*subLength);
+      fullLobe = cos(t);
     otherwise
       error('Unknown OGSE shape')
   end
 
   % Build waveforms
   Nsep = round(params.tsep/1000/dt);
-  Ntotal = round(params.ttotal/1000/dt); % TODO: delete this.
   G = cell(params.niso+params.ndir,1);
   ntot = 1;
   % isotropic
@@ -91,22 +99,26 @@ function [out] = OGSE_GradGen(freq, Nper, params)
     G{ntot} = Giso;
     ntot = ntot+1;
   end
-  % linear
+
+  % linear: create base waveform that will be projected to different directions
   if freq==0
     % TODO: make b an input, so that this can be designed properly.
-    Gbase = [ones(Ntotal,1); zeros(Nsep,1); -ones(Ntotal,1)];
-    if params.niso>0
+    Gbase = [fullLobe; zeros(Nsep,1); -fullLobe];
+    if 0 %params.niso>0
       % Make b same as isotropic
       Gfact = sqrt(sum(cumsum(Giso(:,1)).^2)/sum(cumsum(Gbase(:,1)).^2));
       Gbase = Gfact*Gbase;
     end
   else
-    Gbase = genCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Nper);
+    NperLin = Nper + (params.niso>0); % There's room for an extra period if iso is used
+    Gbase = genCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,NperLin);
   end
   % Make length same as isotropic
   if params.niso > 0
     Gbase = [Gbase; zeros(size(Giso,1)-size(Gbase,1),1)];
   end
+
+  % Add in linear directions
   switch params.scheme
   case 0
   case 'x'
@@ -133,6 +145,7 @@ function [out] = OGSE_GradGen(freq, Nper, params)
     warning('TODO: code arbitrary # directions using electrostatic repulsion.')
   end
 
+
   % Switch G to SI units and compute b
   out.b_mat = cell(length(G),1);
   out.b_eig = zeros(length(G),3);
@@ -143,6 +156,23 @@ function [out] = OGSE_GradGen(freq, Nper, params)
     out.b_mat{n} = dt*(k'*k)/10^6; % s/mm^2
     out.b_eig(n,:) = eig(out.b_mat{n}); % s/mm^2
     out.b(n) = sum(diag(out.b_mat{n})); % s/mm^2
+  end
+
+  % If both iso and linear together, scale iso grads to get consistent b.
+  if (params.niso>0 && params.ndir>0)
+    biso = max(out.b(1:params.niso));
+    bdir = max(out.b(params.niso+1:end));
+    for n=1:length(G)
+      if (biso>bdir) && (n<=params.niso)
+        G{n} = G{n}*sqrt(bdir/biso);
+      elseif (biso<bdir) && (n>params.niso)
+        G{n} = G{n}/sqrt(bdir/biso);
+      end
+      k = gam*cumsum(G{n},1)*dt;
+      out.b_mat{n} = dt*(k'*k)/10^6; % s/mm^2
+      out.b_eig(n,:) = eig(out.b_mat{n}); % s/mm^2
+      out.b(n) = sum(diag(out.b_mat{n})); % s/mm^2
+    end
   end
 
   % Save outputs
@@ -166,7 +196,7 @@ function G = genIsoBaron(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np)
   Gy = [Gy;sgny*quarterPeriod2];
   Gz = Gy;
   % Add in second half and dead time
-  Nq = length(quarterPeriod1);
+  Nq = length(halfPeriod)/2;
   Gx = [Gx;zeros(Nsep,1);Gx];
   Gy = [zeros(Nq,1);Gy;zeros(2*Nq+Nsep,1);Gy;zeros(Nq,1)];
   Gz = [zeros(Nq,1);Gz;zeros(2*Nq+Nsep,1);-Gz;zeros(Nq,1)];
@@ -196,17 +226,18 @@ function G = genIsoF0(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep)
 end
 
 function G = genFamedCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np)
+  Nq = length(quarterPeriod1) - 0.5*length(halfPeriod);
   Gx0 = [quarterPeriod1;-quarterPeriod2];
   Gx = Gx0;
-  Gy = [quarterPeriod1; -halfPeriod];
+  Gy = [quarterPeriod1; zeros(Nq,1); -halfPeriod];
   sgny = 1;
   for n = 3:Np
     Gx = [Gx;Gx0];
-    Gy = [Gy;sgny*halfPeriod];
+    Gy = [Gy; zeros(2*Nq,1); sgny*halfPeriod];
     sgny = -sgny;
   end
   Gx = [Gx;Gx0];
-  Gy = [Gy;sgny*quarterPeriod2];
+  Gy = [Gy; zeros(Nq,1); sgny*quarterPeriod2];
   Gz = Gy;
   % Add in second half
   Gx = [Gx;zeros(Nsep,1);Gx];
@@ -246,7 +277,7 @@ function params = setDefaults(params)
     params.tsep = 6;
   end
   if (~isfield(params,'ttotal')) || isempty(params.ttotal)
-    params.ttotal = 40;
+    params.ttotal = 80;
   end
   if (~isfield(params,'Smax')) || isempty(params.Smax)
     params.Smax = 333; % AC84
@@ -255,7 +286,7 @@ function params = setDefaults(params)
     params.Gmax = 72; % AC84
   end
   if (~isfield(params,'shape')) || isempty(params.shape)
-    params.shape = 'box';
+    params.shape = 'trap';
   end
   if (~isfield(params,'dt')) || isempty(params.dt)
     params.dt = 1e-6; % time resolution in sec

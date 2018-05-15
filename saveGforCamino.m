@@ -1,4 +1,8 @@
 function saveGforCamino(fname,G,dt)
+% G should have time points in first dim and channels in 2nd dim
+% If using OGSE_GradGen to create grads, give output to saveGforCamino via:
+%    gradObj = OGSE_GradGen(freq, Nperiods, parameters);
+%    saveGforCamino('gradients.scheme', gradObj.G, gradObj.params.dt);
 
 % Open file and add first line
 fid = fopen( fname, 'wt' );
