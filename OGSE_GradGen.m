@@ -32,6 +32,9 @@ function [out] = OGSE_GradGen(freq, Nper, params)
     Nper = 2;
     warning('Nper must be an integer 2 or larger.')
   end
+  if strcmp(params.isotype, 'FAMEDcos') && mod(Nper,2)
+    warning('FAMEDcos is only isotropic with an even number of periods.')
+  end
 
   % Set values based on scheme (or lack thereof)
   params = setScheme(params);
@@ -60,7 +63,7 @@ function [out] = OGSE_GradGen(freq, Nper, params)
       ramptime = round(params.Gmax/params.Smax/1000/dt/2)*2;
       ramp = linspace(0,1,ramptime+1);
       ramp1 = ramp(1:end-1).';
-      ramp2 = flipdim(ramp(2:end),1).';
+      ramp2 = flipdim(ramp(2:end),2).';
       if subLength-3*ramptime/2 < 0
         error('TODO: either have code account for long ramptime or change params')
       end
@@ -141,6 +144,26 @@ function [out] = OGSE_GradGen(freq, Nper, params)
     G{ntot+4} = [Gbase, zeros(length(Gbase),1), Gbase];
     G{ntot+5} = [Gbase, zeros(length(Gbase),1), -Gbase];
     ntot = ntot+6;
+  case 15
+    dirs = [0.049	-0.919	-0.391;
+      0.726	0.301	-0.618;...
+      -0.683	0.255	-0.684;...
+      0.845	-0.502	-0.186;...
+      -0.730	-0.619	-0.288;...
+      -0.051	0.039	0.998;...
+      -0.018	0.871	-0.491;...
+      -0.444	0.494	0.747;...
+      -0.989	-0.086	-0.116;...
+      -0.470	-0.855	0.221;...
+      0.412	0.400	0.819;...
+      -0.552	0.790	-0.267;...
+      -0.123	-0.477	0.871;...
+      -0.848	0.141	0.510;...
+      -0.341	-0.788	-0.512];
+    for nd=0:14
+      G{ntot+nd} = [Gbase*dirs(nd+1,1), Gbase*dirs(nd+1,2), Gbase*dirs(nd+1,3)];
+    end
+    ntot = ntot+15;
   otherwise
     warning('TODO: code arbitrary # directions using electrostatic repulsion.')
   end
@@ -244,6 +267,11 @@ function G = genFamedCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np)
   Gy = [Gy;zeros(Nsep,1);Gy];
   Gz = [Gz;zeros(Nsep,1);-Gz];
   G = [Gx,Gy,Gz];
+  % Correct anisotropic b, which can happen for trapezoidal grads.
+  b = sum(cumsum(G).^2);
+  fact = sqrt(b(1)/b(2));
+  G(:,2) = G(:,2)*fact;
+  G(:,3) = G(:,3)*fact;
 end
 
 function G = genCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np)
