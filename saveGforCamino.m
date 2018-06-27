@@ -30,7 +30,14 @@ end
 
 
 function addline(fid,G,dt)
-  fprintf( fid, '%d %f ', size(G,1), dt);
+  if size(G,1) ~= 3
+    if size(G,2) == 3
+      G = G.';
+    else
+      error('Gradients must be in either Nx3 or 3xN matrix')
+    end
+  end
+  fprintf( fid, '%d %f ', size(G,2), dt);
   fprintf( fid, '%f %f %f ', G);
   fprintf(fid, '\n');
 end

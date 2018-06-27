@@ -169,13 +169,22 @@ function [out] = OGSE_GradGen(freq, Nper, params)
   end
 
 
-  % Switch G to SI units and compute b
+  % Switch G to SI units and compute b and spectral moments
   out.b_mat = cell(length(G),1);
   out.b_eig = zeros(length(G),3);
   out.b = zeros(length(G),1);
   for n=1:length(G)
     G{n} = G{n}*params.Gmax/1000; % SI units
     k = gam*cumsum(G{n},1)*dt;
+    % Spectral moments
+    w = (-length(k):length(k)-1)/length(k)/(2*params.dt);
+    dw = w(2)-w(1);
+    kf = fftshift(fft(k,2*length(k)));
+    m1 = repmat(sqrt(w.'), [1,3]).*kf;
+    out.m1 = m1'*m1; out.m1 = out.m1*dw;
+    m2 = repmat(w.', [1,3]).*kf;
+    out.m2 = m2'*m2; out.m2 = out.m2*dw;
+    % B matrices
     out.b_mat{n} = dt*(k'*k)/10^6; % s/mm^2
     out.b_eig(n,:) = eig(out.b_mat{n}); % s/mm^2
     out.b(n) = sum(diag(out.b_mat{n})); % s/mm^2
