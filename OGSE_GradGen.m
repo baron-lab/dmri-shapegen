@@ -8,11 +8,12 @@ function [out] = OGSE_GradGen(freq, Nper, params)
 %  params: struct with fields (leave empty to populate with defaults):
 %   niso = number of isotropic weighted scans
 %   ndir = number of linear direction scans (distributed on sphere)
+%   ndde = number of 2D encoded DDE directions (direction is normal to the 2 dims of encoding)
 %   Gmax = max grad (mT/m)
 %   Smax = max slew (T/m/s)
 %   tsep = time for 180 pulse (ms)
 %   shape = gradient shape. One of {'trap','box','cos'}
-%   ttotal = time available for diff grads on each side of 180. Only used for f=0 (otherwise its defined by Np and f) (ms)
+%   ttotal = total time available for diff grads (both sides of 180 added together). Only used for f=0 (otherwise its defined by Np and f) (ms)
 
 
   % Set any missing inputs
@@ -28,9 +29,9 @@ function [out] = OGSE_GradGen(freq, Nper, params)
   params = setDefaults(params);
 
   % Error checking
-  if Nper < 2
+  if (Nper < 2) && (freq > 0)
     Nper = 2;
-    warning('Nper must be an integer 2 or larger.')
+    error('Nper must be an integer 2 or larger.')
   end
   if strcmp(params.isotype, 'FAMEDcos') && mod(Nper,2)
     warning('FAMEDcos is only isotropic with an even number of periods.')
@@ -59,6 +60,7 @@ function [out] = OGSE_GradGen(freq, Nper, params)
       quarterPeriod2 = quarterPeriod1;
       halfPeriod = ones(2*subLength,1);
       fullLobe = ones(6*subLength,1); % Only used when f=0
+      halfLobe = ones(3*subLength,1);
     case 'trap'
       ramptime = round(params.Gmax/params.Smax/1000/dt/2)*2;
       ramp = linspace(0,1,ramptime+1);
@@ -71,6 +73,7 @@ function [out] = OGSE_GradGen(freq, Nper, params)
       quarterPeriod2 = quarterPeriod1;
       halfPeriod = [ramp1;ones(2*subLength-2*ramptime,1);ramp2];
       fullLobe = [ramp1;ones(6*subLength-2*ramptime,1);ramp2]; % Only used when f=0
+      halfLobe = [ramp1;ones(3*subLength-2*ramptime,1);ramp2];
     case 'cos'
       t = linspace(0,pi/2,subLength+1).';
       t = t(1:end-1);
@@ -89,6 +92,7 @@ function [out] = OGSE_GradGen(freq, Nper, params)
   Nsep = round(params.tsep/1000/dt);
   G = cell(params.niso+params.ndir,1);
   ntot = 1;
+
   % isotropic
   if params.niso>0
     if (freq==0)
@@ -101,6 +105,21 @@ function [out] = OGSE_GradGen(freq, Nper, params)
   for n=1:params.niso
     G{ntot} = Giso;
     ntot = ntot+1;
+  end
+
+  % dde
+  if params.ndde
+    if (freq>0)
+      error('dde not coded for freq>0')
+    end
+    GbaseDDE = [halfLobe; -halfLobe; zeros(Nsep+2*length(halfLobe),1)];
+    GbaseDDE = [zeros(Nsep+4*length(halfLobe),1),...
+      [halfLobe; -halfLobe; zeros(Nsep+2*length(halfLobe),1)],...
+      [zeros(Nsep+2*length(halfLobe),1); halfLobe; -halfLobe]];
+  end
+  % Make length same as isotropic
+  if params.niso > 0
+    GbaseDDE = [GbaseDDE; zeros(size(Giso,1)-size(GbaseDDE,1),1)];
   end
 
   % linear: create base waveform that will be projected to different directions
@@ -121,53 +140,49 @@ function [out] = OGSE_GradGen(freq, Nper, params)
     Gbase = [Gbase; zeros(size(Giso,1)-size(Gbase,1),1)];
   end
 
-  % Add in linear directions
-  switch params.scheme
-  case 0
-  case 'x'
-    G{ntot} = [Gbase, zeros(length(Gbase),1), zeros(length(Gbase),1)];
-  case 'y'
-    G{ntot} = [zeros(length(Gbase),1), Gbase, zeros(length(Gbase),1)];
-  case 'z'
-    G{ntot} = [zeros(length(Gbase),1), zeros(length(Gbase),1), Gbase];
-  case 4
-    G{ntot} = [Gbase, Gbase, Gbase];
-    G{ntot+1} = [Gbase, Gbase, -Gbase];
-    G{ntot+2} = [Gbase, -Gbase, Gbase];
-    G{ntot+3} = [-Gbase, Gbase, Gbase];
-    ntot = ntot+4;
-  case 6
-    G{ntot} = [Gbase, Gbase, zeros(length(Gbase),1)];
-    G{ntot+1} = [Gbase, -Gbase, zeros(length(Gbase),1)];
-    G{ntot+2} = [zeros(length(Gbase),1), Gbase, Gbase];
-    G{ntot+3} = [zeros(length(Gbase),1), Gbase, -Gbase];
-    G{ntot+4} = [Gbase, zeros(length(Gbase),1), Gbase];
-    G{ntot+5} = [Gbase, zeros(length(Gbase),1), -Gbase];
-    ntot = ntot+6;
-  case 15
-    dirs = [0.049	-0.919	-0.391;
-      0.726	0.301	-0.618;...
-      -0.683	0.255	-0.684;...
-      0.845	-0.502	-0.186;...
-      -0.730	-0.619	-0.288;...
-      -0.051	0.039	0.998;...
-      -0.018	0.871	-0.491;...
-      -0.444	0.494	0.747;...
-      -0.989	-0.086	-0.116;...
-      -0.470	-0.855	0.221;...
-      0.412	0.400	0.819;...
-      -0.552	0.790	-0.267;...
-      -0.123	-0.477	0.871;...
-      -0.848	0.141	0.510;...
-      -0.341	-0.788	-0.512];
-    for nd=0:14
-      G{ntot+nd} = [Gbase*dirs(nd+1,1), Gbase*dirs(nd+1,2), Gbase*dirs(nd+1,3)];
+  % Add in DDE directions
+  if params.ndde
+    dirs = getDirs(params.ndde);
+    for nd=0:(params.ndde-1)
+      % Get unit vector
+      uv = dirs(nd+1,:)'/sqrt(sum(dirs(nd+1,:).^2));
+      % Find rotation matrix
+      if isequal(uv, [1; 0; 0]) || isequal(uv, [-1; 0; 0])
+        R = eye(3);
+      end
+      v = cross([1;0;0],uv);
+      v = [0 -v(3) v(2); v(3) 0 -v(1); -v(2) v(1) 0];
+      c = dot([1;0;0],uv);
+      R = eye(3) + v + v*v/(1+c);
+      G{ntot+nd} = (R*(GbaseDDE.')).';
     end
-    ntot = ntot+15;
-  otherwise
-    warning('TODO: code arbitrary # directions using electrostatic repulsion.')
+    ntot = ntot+params.ndde;
   end
 
+  % Add in linear directions
+  if params.ndir
+    dirs = getDirs(params.ndir);
+    for nd=0:(params.ndir-1)
+      G{ntot+nd} = [Gbase*dirs(nd+1,1), Gbase*dirs(nd+1,2), Gbase*dirs(nd+1,3)];
+    end
+    ntot = ntot+params.ndir;
+  end
+
+  % If both iso and linear together, scale iso grads to get consistent b.
+  if (params.niso>0 && params.ndir>0) || (params.niso>0 && params.ndde>0) ||...
+      (params.ndde>0 && params.ndir>0)
+    b = zeros(length(G),1);
+    for n=1:length(G)
+      k = cumsum(G{n},1);
+      b_mat = k'*k;
+      b(n) = sum(diag(b_mat));
+    end
+    out.bscale = zeros(length(G),1);
+    for n=1:length(G)
+      out.bscale(n) = sqrt(min(b)/b(n));
+      G{n} = out.bscale(n)*G{n};
+    end
+  end
 
   % Switch G to SI units and compute b and spectral moments
   out.b_mat = cell(length(G),1);
@@ -188,23 +203,6 @@ function [out] = OGSE_GradGen(freq, Nper, params)
     out.b_mat{n} = dt*(k'*k)/10^6; % s/mm^2
     out.b_eig(n,:) = eig(out.b_mat{n}); % s/mm^2
     out.b(n) = sum(diag(out.b_mat{n})); % s/mm^2
-  end
-
-  % If both iso and linear together, scale iso grads to get consistent b.
-  if (params.niso>0 && params.ndir>0)
-    biso = max(out.b(1:params.niso));
-    bdir = max(out.b(params.niso+1:end));
-    for n=1:length(G)
-      if (biso>bdir) && (n<=params.niso)
-        G{n} = G{n}*sqrt(bdir/biso);
-      elseif (biso<bdir) && (n>params.niso)
-        G{n} = G{n}/sqrt(bdir/biso);
-      end
-      k = gam*cumsum(G{n},1)*dt;
-      out.b_mat{n} = dt*(k'*k)/10^6; % s/mm^2
-      out.b_eig(n,:) = eig(out.b_mat{n}); % s/mm^2
-      out.b(n) = sum(diag(out.b_mat{n})); % s/mm^2
-    end
   end
 
   % Save outputs
@@ -307,6 +305,9 @@ function params = setDefaults(params)
   if (~isfield(params,'ndir')) || isempty(params.ndir)
     params.ndir = 6;
   end
+  if (~isfield(params,'ndde')) || isempty(params.ndde)
+    params.ndde = 0;
+  end
   if (~isfield(params,'tsep')) || isempty(params.tsep)
     params.tsep = 6;
   end
@@ -314,7 +315,7 @@ function params = setDefaults(params)
     params.tsep = 6;
   end
   if (~isfield(params,'ttotal')) || isempty(params.ttotal)
-    params.ttotal = 80;
+    params.ttotal = 60;
   end
   if (~isfield(params,'Smax')) || isempty(params.Smax)
     params.Smax = 333; % AC84
@@ -346,5 +347,47 @@ function params = setScheme(params)
     params.isofcn = @(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np) genFamedCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np);
   case 'new1'
     params.isofcn = @(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np) genIsoBaron(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np);
+  end
+end
+
+function dirs = getDirs(ndir)
+  switch ndir
+  case 0
+  case 'x'
+    dirs = [1 0 0];
+  case 'y'
+    dirs = [0 1 0];
+  case 'z'
+    dirs = [0 0 1];
+  case 4
+    dirs = [1 1 1;...
+      1 1 -1;...
+      1 -1 1;...
+      -1 1 1];
+  case 6
+    dirs = [1 1 0;...
+      1 -1 0;...
+      0 1 1;...
+      0 1 -1;...
+      1 0 1;...
+      1 0 -1];
+  case 15
+    dirs = [0.049	-0.919	-0.391;
+      0.726	0.301	-0.618;...
+      -0.683	0.255	-0.684;...
+      0.845	-0.502	-0.186;...
+      -0.730	-0.619	-0.288;...
+      -0.051	0.039	0.998;...
+      -0.018	0.871	-0.491;...
+      -0.444	0.494	0.747;...
+      -0.989	-0.086	-0.116;...
+      -0.470	-0.855	0.221;...
+      0.412	0.400	0.819;...
+      -0.552	0.790	-0.267;...
+      -0.123	-0.477	0.871;...
+      -0.848	0.141	0.510;...
+      -0.341	-0.788	-0.512];
+  otherwise
+    warning('TODO: code arbitrary # directions using electrostatic repulsion.')
   end
 end
