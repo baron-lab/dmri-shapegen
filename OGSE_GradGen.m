@@ -1,4 +1,4 @@
-function [out] = OGSE_GradGen(freq, Nper, params)
+function out = OGSE_GradGen(freq, Nper, params)
 % [out] = OGSE_GradGen(freq,Nper,params)
 %
 %  out = struct with all outputs
@@ -62,7 +62,7 @@ function [out] = OGSE_GradGen(freq, Nper, params)
       fullLobe = ones(6*subLength,1); % Only used when f=0
       halfLobe = ones(3*subLength,1);
     case 'trap'
-      ramptime = round(params.Gmax/params.Smax/1000/dt/2)*2;
+      ramptime = ceil(params.Gmax/params.Smax/1000/dt/2)*2;
       ramp = linspace(0,1,ramptime+1);
       ramp1 = ramp(1:end-1).';
       ramp2 = flipdim(ramp(2:end),2).';
@@ -97,9 +97,9 @@ function [out] = OGSE_GradGen(freq, Nper, params)
   if params.niso>0
     if (freq==0)
       % Here Nsep is assumed to be the total time for diff grad.
-      Giso = genIsoF0(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep);
+      [Giso, Ghalf{1}] = genIsoF0(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep);
     else
-      Giso = params.isofcn(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Nper);
+      [Giso, Ghalf{1}] = params.isofcn(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Nper);
     end
   end
   for n=1:params.niso
@@ -112,10 +112,10 @@ function [out] = OGSE_GradGen(freq, Nper, params)
     if (freq>0)
       error('dde not coded for freq>0')
     end
-    GbaseDDE = [halfLobe; -halfLobe; zeros(Nsep+2*length(halfLobe),1)];
     GbaseDDE = [zeros(Nsep+4*length(halfLobe),1),...
       [halfLobe; -halfLobe; zeros(Nsep+2*length(halfLobe),1)],...
       [zeros(Nsep+2*length(halfLobe),1); halfLobe; -halfLobe]];
+    Ghalf{2} = GbaseDDE(1:2*length(halfLobe),:);
   end
   % Make length same as isotropic
   if params.niso > 0
@@ -126,6 +126,7 @@ function [out] = OGSE_GradGen(freq, Nper, params)
   if freq==0
     % TODO: make b an input, so that this can be designed properly.
     Gbase = [fullLobe; zeros(Nsep,1); -fullLobe];
+    Ghalf{3} = fullLobe;
     if 0 %params.niso>0
       % Make b same as isotropic
       Gfact = sqrt(sum(cumsum(Giso(:,1)).^2)/sum(cumsum(Gbase(:,1)).^2));
@@ -133,7 +134,7 @@ function [out] = OGSE_GradGen(freq, Nper, params)
     end
   else
     NperLin = Nper + (params.niso>0); % There's room for an extra period if iso is used
-    Gbase = genCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,NperLin);
+    [Gbase, Ghalf{3}] = genCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,NperLin);
   end
   % Make length same as isotropic
   if params.niso > 0
@@ -208,10 +209,12 @@ function [out] = OGSE_GradGen(freq, Nper, params)
   % Save outputs
   out.params = params;
   out.G = G;
+  out.Ghalf = Ghalf;
 
 end
 
-function G = genIsoBaron(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np)
+function [G, Ghalf] = genIsoBaron(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np)
+  Ghalf = []; % This one can't be done on Budde seq, which is the point of Ghalf
   Gx = [quarterPeriod1;-halfPeriod;halfPeriod];
   Gy = [quarterPeriod1; -halfPeriod];
   sgnx = -1;
@@ -235,7 +238,8 @@ function G = genIsoBaron(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np)
   G = [Gfact*Gx,Gy,Gz];
 end
 
-function G = genIsoF0(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep)
+function [G, Ghalf] = genIsoF0(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep)
+  Ghalf = []; % This one can't be done on Budde seq, which is the point of Ghalf
   % First set of grads
   Gx1 = [halfPeriod;      -halfPeriod];
   Gy1 = [halfPeriod;      -halfPeriod];
@@ -255,7 +259,8 @@ function G = genIsoF0(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep)
     [Gz1;Gfact*Gz2;Gz3]];
 end
 
-function G = genFamedCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np)
+function [G Ghalf] = genFamedCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np)
+  Ghalf = []; % This one can't be done on Budde seq, which is the point of Ghalf
   Nq = length(quarterPeriod1) - 0.5*length(halfPeriod);
   Gx0 = [quarterPeriod1;-quarterPeriod2];
   Gx = Gx0;
@@ -281,7 +286,7 @@ function G = genFamedCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np)
   G(:,3) = G(:,3)*fact;
 end
 
-function G = genCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np)
+function [G, Ghalf] = genCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np)
   G = [quarterPeriod1; -halfPeriod];
   s = 1;
   for n = 3:Np
@@ -289,6 +294,7 @@ function G = genCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np)
     s = -s;
   end
   G = [G;s*quarterPeriod2];
+  Ghalf = G;
   G = [G;zeros(Nsep,1);G];
 end
 
@@ -327,7 +333,7 @@ function params = setDefaults(params)
     params.shape = 'trap';
   end
   if (~isfield(params,'dt')) || isempty(params.dt)
-    params.dt = 1e-6; % time resolution in sec
+    params.dt = 10e-6; % time resolution in sec
   end
   if ~isfield(params,'scheme')
     params.scheme = params.ndir; % Allows for named schemes with multiple f,b, etc.
