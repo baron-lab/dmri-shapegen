@@ -2,15 +2,28 @@
 rt = 185; % 185 us risetime of xmr
 params.Gmax = 350;
 params.Smax = params.Gmax/rt*1000;
-params.niso = 0;
-params.ndir = 4;
 params.dt = 1e-5;
 dvec = [0 0 1];
+
+%%% Isotropic, designed for b = 2200
+params.niso = 1;
+params.ndir = 0;
+params.ttotal = 13;
+params.tsep = 8;
+out = OGSE_GradGen(0, [], params);
+bfact = out.b(1)/(params.Gmax/1000).^2/2;
+Gdur = round(size(out.GhalfIso{1},1)*params.dt*1000);
+filename = sprintf('iso_dur%d_tsep%d_b%d', Gdur, params.tsep, round(out.b(1)));
+saveBrukerWaveform(filename,out.GhalfIso,params.dt,bfact,dvec,rt);
+
+return
 
 %%% OGSE Seq1 - (200, 140, 100, 60, 40, 0), tetrahedral
 % TODO: make OGSE set generation a fcn
 % TODO: figure out extension needed in virtual machine
 % OGSE, 200 Hz
+params.niso = 0;
+params.ndir = 4;
 f = [200 140 100 60 40];
 np = 10*f/f(1);
 bfact = zeros(1,length(f));
@@ -35,6 +48,7 @@ Gall{end+1} = [out.GhalfLin,out.GhalfLin,out.GhalfLin];
 f = cat(2,f,0);
 np = cat(2,np,0);
 bfact = cat(2,bfact,out.b(1)/(params.Gmax/1000).^2);
+bfact = bfact/2; % It's only for half of the waveform
 for n=1:length(Gall)
   G = Gall{n};
   if size(G,1) < g_ind1
