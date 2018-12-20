@@ -43,6 +43,9 @@ function out = OGSE_GradGen(freq, Nper, params)
   % Define constants
   gam = 2*pi*42.576e6;
   dt = params.dt;
+  GhalfIso = [];
+  GhalfDDE = [];
+  GhalfLin = [];
 
   % Define basic shapes
   if freq>0
@@ -97,9 +100,9 @@ function out = OGSE_GradGen(freq, Nper, params)
   if params.niso>0
     if (freq==0)
       % Here Nsep is assumed to be the total time for diff grad.
-      [Giso, Ghalf{1}] = genIsoF0_qmastrap(floor(params.ttotal/(1000*dt)),Nsep,params);
+      [Giso, GhalfIso] = genIsoF0_qmastrap(floor(params.ttotal/(1000*dt)),Nsep,params);
     else
-      [Giso, Ghalf{1}] = params.isofcn(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Nper);
+      [Giso, GhalfIso] = params.isofcn(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Nper);
     end
   end
   for n=1:params.niso
@@ -115,7 +118,7 @@ function out = OGSE_GradGen(freq, Nper, params)
     GbaseDDE = [zeros(Nsep+4*length(halfLobe),1),...
       [halfLobe; -halfLobe; zeros(Nsep+2*length(halfLobe),1)],...
       [zeros(Nsep+2*length(halfLobe),1); halfLobe; -halfLobe]];
-    Ghalf{2} = GbaseDDE(1:2*length(halfLobe),:);
+    GhalfDDE = GbaseDDE(1:2*length(halfLobe),:);
     % Make length same as isotropic
     if params.niso > 0
       GbaseDDE = [GbaseDDE; zeros(size(Giso,1)-size(GbaseDDE,1),1)];
@@ -126,7 +129,7 @@ function out = OGSE_GradGen(freq, Nper, params)
   if freq==0
     % TODO: make b an input, so that this can be designed properly.
     Gbase = [fullLobe; zeros(Nsep,1); -fullLobe];
-    Ghalf{3} = fullLobe;
+    GhalfLin = fullLobe;
     if 0 %params.niso>0
       % Make b same as isotropic
       Gfact = sqrt(sum(cumsum(Giso(:,1)).^2)/sum(cumsum(Gbase(:,1)).^2));
@@ -134,7 +137,7 @@ function out = OGSE_GradGen(freq, Nper, params)
     end
   else
     NperLin = Nper + (params.niso>0); % There's room for an extra period if iso is used
-    [Gbase, Ghalf{3}] = genCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,NperLin);
+    [Gbase, GhalfLin] = genCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,NperLin);
   end
   % Make length same as isotropic
   if params.niso > 0
@@ -209,7 +212,9 @@ function out = OGSE_GradGen(freq, Nper, params)
   % Save outputs
   out.params = params;
   out.G = G;
-  out.Ghalf = Ghalf;
+  out.GhalfLin = GhalfLin;
+  out.GhalfIso = GhalfIso;
+  out.GhalfDDE = GhalfDDE;
 
 end
 
@@ -262,8 +267,9 @@ function [G, Ghalf] = genIsoF0_qmastrap(nHalf,Nsep,params)
   Gz2M = -Gz1M*skxkz1/skxkz2; % This relation comes from bxz=0.
   % Finish building gradients
   Gz = [Gz1M*makeTrap(tb,params); -Gz2M*makeTrap(2*ta,params)];
-  Ghalf = [Gx,Gy,Gz];
-  G = [Ghalf; zeros(Nsep,3); [-flip(Gx,1), flip(Gy,1), -flip(Gz,1)]];
+  Ghalf{1} = [Gx,Gy,Gz];
+  Ghalf{2} = [-flip(Gx,1), flip(Gy,1), -flip(Gz,1)];
+  G = [Ghalf{1}; zeros(Nsep,3); Ghalf{2}];
 end
 
 function [G, Ghalf] = genIsoF0_old(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep)

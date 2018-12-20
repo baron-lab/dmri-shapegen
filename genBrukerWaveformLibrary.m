@@ -19,7 +19,7 @@ g_ind1 = 1;
 clear Gall
 for n=1:length(f)
   out = OGSE_GradGen(f(n), np(n), params);
-  G = [out.Ghalf{3}; 0; 0];
+  G = [out.GhalfLin; 0; 0];
   bfact(n) = out.b(1)/(params.Gmax/1000).^2;
   g_ind = length(G);
   if g_ind>g_ind1
@@ -31,7 +31,7 @@ end
 % PGSE
 params.ttotal = 2*params.dt*(g_ind1-2)*1000;
 out = OGSE_GradGen(0, [], params);
-Gall{end+1} = [out.Ghalf{3},out.Ghalf{3},out.Ghalf{3}];
+Gall{end+1} = [out.GhalfLin,out.GhalfLin,out.GhalfLin];
 f = cat(2,f,0);
 np = cat(2,np,0);
 bfact = cat(2,bfact,out.b(1)/(params.Gmax/1000).^2);

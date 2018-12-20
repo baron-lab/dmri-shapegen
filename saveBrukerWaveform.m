@@ -22,13 +22,28 @@ else
 end
 
 % Normalize
-G = G./max(G(:));
+if iscell(G)
+  if (size(G{1},1) ~= size(G{2},1)) || (length(G) > 2)
+    error('G improperly defined')
+  end
+  maxG = max(max(G{1}(:)), max(G{2}(:)));
+  nG = size(G{1},1);
+  G{1} = G{1}./maxG;
+  G{2} = G{2}./maxG;
+else
+  G = G./max(G(:));
+  nG = size(G,1);
+end
 
 % Error checks
 if dt<10e-6
   error('Time sampling must be 10us or greater')
 end
-tmp = abs(diff(G,1));
+if iscell(G)
+  tmp = [abs(diff(G{1},1)); abs(diff(G{2},1))];
+else
+  tmp = abs(diff(G,1));
+end
 if any(tmp(:)>dt/risetimelim)
   error('Slew rate higher than limit. risetime: %g, risetimeLim: %g', dt/max(tmp(:)), risetimelim)
 end
@@ -48,13 +63,19 @@ fprintf(fid, '##TIME= %s\n', datestr(now,'HH:MM:SS'));
 if ~isempty(bfact)
   fprintf(fid, '##BFACTOR= %f\n', bfact);
 end
-fprintf(fid, '##NPOINTS= %d\n', size(G,1));
-fprintf(fid, '##DURATION= 0.012\n', size(G,1)*dt);
+fprintf(fid, '##NPOINTS= %d\n', nG);
+fprintf(fid, '##DURATION= 0.012\n', nG*dt);
 fprintf(fid, '##DIRECTIONVEC= %d %d %d\n', dvec);
 fprintf(fid, '##XYDATA= (T X Y Z)\n');
 
 % Add gradient shape
-fprintf(fid, '%f %f %f\n', G);
+if iscell(G)
+  fprintf(fid, '%f %f %f\n', G{1}');
+  fprintf(fid, '##XYDATA2= (T X Y Z)\n');
+  fprintf(fid, '%f %f %f\n', G{2}');
+else
+  fprintf(fid, '%f %f %f\n', G');
+end
 
 % Add last line
 fprintf(fid, '##END\n');
