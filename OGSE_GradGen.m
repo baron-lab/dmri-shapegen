@@ -97,7 +97,7 @@ function out = OGSE_GradGen(freq, Nper, params)
   if params.niso>0
     if (freq==0)
       % Here Nsep is assumed to be the total time for diff grad.
-      [Giso, Ghalf{1}] = genIsoF0(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep);
+      [Giso, Ghalf{1}] = genIsoF0_qmastrap(floor(params.ttotal/(1000*dt)),Nsep,params);
     else
       [Giso, Ghalf{1}] = params.isofcn(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Nper);
     end
@@ -116,10 +116,10 @@ function out = OGSE_GradGen(freq, Nper, params)
       [halfLobe; -halfLobe; zeros(Nsep+2*length(halfLobe),1)],...
       [zeros(Nsep+2*length(halfLobe),1); halfLobe; -halfLobe]];
     Ghalf{2} = GbaseDDE(1:2*length(halfLobe),:);
-  end
-  % Make length same as isotropic
-  if params.niso > 0
-    GbaseDDE = [GbaseDDE; zeros(size(Giso,1)-size(GbaseDDE,1),1)];
+    % Make length same as isotropic
+    if params.niso > 0
+      GbaseDDE = [GbaseDDE; zeros(size(Giso,1)-size(GbaseDDE,1),1)];
+    end
   end
 
   % linear: create base waveform that will be projected to different directions
@@ -238,7 +238,35 @@ function [G, Ghalf] = genIsoBaron(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,
   G = [Gfact*Gx,Gy,Gz];
 end
 
-function [G, Ghalf] = genIsoF0(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep)
+function [G, Ghalf] = genIsoF0_qmastrap(nHalf,Nsep,params)
+  % Assume ta = tb as a first guess
+  tb = floor(nHalf/3);
+  ta = floor((nHalf-tb)/2);
+  Gy = [zeros(tb,1); makeTrap(ta,params); -makeTrap(ta,params)];
+  Gx = [zeros(tb,1); makeTrap(2*ta,params)];
+  Gx_a = [Gx; zeros(Nsep,1); -flip(Gx,1)];
+  kx_a = cumsum(Gx_a);
+  byy = 2*sum(cumsum(Gy).^2);
+  GxM = sqrt(byy/sum(kx_a.^2));
+  Gx = Gx*GxM;
+  kx_a = kx_a*GxM;
+  % Need to search for Gz1 and Gz2 that nullify xz xterm and get right bzz
+  kz1 = cumsum([makeTrap(tb,params); zeros(4*ta+Nsep,1); -makeTrap(tb,params)]);
+  kz2 = cumsum([zeros(tb,1); -makeTrap(2*ta,params); zeros(Nsep,1); makeTrap(2*ta,params); zeros(tb,1)]);
+  skxkz1 = sum(kz1.*kx_a);
+  skxkz2 = sum(kz2.*kx_a);
+  bxx = sum(kx_a.^2);
+  % Find amplitde of Gz to get right bzz
+  bzz = sum((kz1 - skxkz1/skxkz2*kz2).^2);
+  Gz1M = sqrt(byy/bzz);
+  Gz2M = -Gz1M*skxkz1/skxkz2;
+  % Finish building gradients
+  Gz = [Gz1M*makeTrap(tb,params); -Gz2M*makeTrap(2*ta,params)];
+  Ghalf = [Gx,Gy,Gz];
+  G = [Ghalf; zeros(Nsep,3); [-flip(Gx,1), flip(Gy,1), -flip(Gz,1)]];
+end
+
+function [G, Ghalf] = genIsoF0_old(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep)
   Ghalf = []; % This one can't be done on Budde seq, which is the point of Ghalf
   % First set of grads
   Gx1 = [halfPeriod;      -halfPeriod];
@@ -259,7 +287,7 @@ function [G, Ghalf] = genIsoF0(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep)
     [Gz1;Gfact*Gz2;Gz3]];
 end
 
-function [G Ghalf] = genFamedCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np)
+function [G, Ghalf] = genFamedCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np)
   Ghalf = []; % This one can't be done on Budde seq, which is the point of Ghalf
   Nq = length(quarterPeriod1) - 0.5*length(halfPeriod);
   Gx0 = [quarterPeriod1;-quarterPeriod2];
@@ -304,44 +332,6 @@ function b = calcb(G,dt)
   b = dt*sum(k.*k);
 end
 
-function params = setDefaults(params)
-  if (~isfield(params,'niso')) || isempty(params.niso)
-    params.niso = 1;
-  end
-  if (~isfield(params,'ndir')) || isempty(params.ndir)
-    params.ndir = 6;
-  end
-  if (~isfield(params,'ndde')) || isempty(params.ndde)
-    params.ndde = 0;
-  end
-  if (~isfield(params,'tsep')) || isempty(params.tsep)
-    params.tsep = 6;
-  end
-  if (~isfield(params,'tsep')) || isempty(params.tsep)
-    params.tsep = 6;
-  end
-  if (~isfield(params,'ttotal')) || isempty(params.ttotal)
-    params.ttotal = 60;
-  end
-  if (~isfield(params,'Smax')) || isempty(params.Smax)
-    params.Smax = 333; % AC84
-  end
-  if (~isfield(params,'Gmax')) || isempty(params.Gmax)
-    params.Gmax = 72; % AC84
-  end
-  if (~isfield(params,'shape')) || isempty(params.shape)
-    params.shape = 'trap';
-  end
-  if (~isfield(params,'dt')) || isempty(params.dt)
-    params.dt = 10e-6; % time resolution in sec
-  end
-  if ~isfield(params,'scheme')
-    params.scheme = params.ndir; % Allows for named schemes with multiple f,b, etc.
-  end
-  if ~isfield(params,'isotype')
-    params.isotype = 'new1';
-  end
-end
 
 function params = setScheme(params)
   switch params.scheme
@@ -395,5 +385,56 @@ function dirs = getDirs(ndir)
       -0.341	-0.788	-0.512];
   otherwise
     warning('TODO: code arbitrary # directions using electrostatic repulsion.')
+  end
+end
+
+function trap =  makeTrap(ntotal,params)
+  nramp = ceil(params.Gmax/params.Smax/1000/params.dt);
+  ramp = linspace(0,1,nramp+1);
+  ramp1 = ramp(1:end-1).';
+  ramp2 = flipdim(ramp(2:end),2).';
+  ntop = ntotal - 2*nramp;
+  if ntop<0
+    error('Requested trap too short')
+  end
+  trap = [ramp1; ones(ntotal-2*nramp,1); ramp2];
+end
+
+function params = setDefaults(params)
+  if (~isfield(params,'niso')) || isempty(params.niso)
+    params.niso = 1;
+  end
+  if (~isfield(params,'ndir')) || isempty(params.ndir)
+    params.ndir = 6;
+  end
+  if (~isfield(params,'ndde')) || isempty(params.ndde)
+    params.ndde = 0;
+  end
+  if (~isfield(params,'tsep')) || isempty(params.tsep)
+    params.tsep = 6;
+  end
+  if (~isfield(params,'tsep')) || isempty(params.tsep)
+    params.tsep = 6;
+  end
+  if (~isfield(params,'ttotal')) || isempty(params.ttotal)
+    params.ttotal = 60;
+  end
+  if (~isfield(params,'Smax')) || isempty(params.Smax)
+    params.Smax = 333; % AC84
+  end
+  if (~isfield(params,'Gmax')) || isempty(params.Gmax)
+    params.Gmax = 72; % AC84
+  end
+  if (~isfield(params,'shape')) || isempty(params.shape)
+    params.shape = 'trap';
+  end
+  if (~isfield(params,'dt')) || isempty(params.dt)
+    params.dt = 10e-6; % time resolution in sec
+  end
+  if ~isfield(params,'scheme')
+    params.scheme = params.ndir; % Allows for named schemes with multiple f,b, etc.
+  end
+  if ~isfield(params,'isotype')
+    params.isotype = 'new1';
   end
 end
