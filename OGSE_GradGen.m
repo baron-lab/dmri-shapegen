@@ -250,7 +250,7 @@ function [G, Ghalf] = genIsoF0_qmastrap(nHalf,Nsep,params)
   GxM = sqrt(byy/sum(kx_a.^2));
   Gx = Gx*GxM;
   kx_a = kx_a*GxM;
-  % Need to search for Gz1 and Gz2 that nullify xz xterm and get right bzz
+  % Need to find Gz amplitudes that nullify xz xterm and get right bzz
   kz1 = cumsum([makeTrap(tb,params); zeros(4*ta+Nsep,1); -makeTrap(tb,params)]);
   kz2 = cumsum([zeros(tb,1); -makeTrap(2*ta,params); zeros(Nsep,1); makeTrap(2*ta,params); zeros(tb,1)]);
   skxkz1 = sum(kz1.*kx_a);
@@ -259,7 +259,7 @@ function [G, Ghalf] = genIsoF0_qmastrap(nHalf,Nsep,params)
   % Find amplitde of Gz to get right bzz
   bzz = sum((kz1 - skxkz1/skxkz2*kz2).^2);
   Gz1M = sqrt(byy/bzz);
-  Gz2M = -Gz1M*skxkz1/skxkz2;
+  Gz2M = -Gz1M*skxkz1/skxkz2; % This relation comes from bxz=0.
   % Finish building gradients
   Gz = [Gz1M*makeTrap(tb,params); -Gz2M*makeTrap(2*ta,params)];
   Ghalf = [Gx,Gy,Gz];
