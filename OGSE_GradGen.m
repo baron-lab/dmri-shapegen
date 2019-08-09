@@ -12,7 +12,7 @@ function out = OGSE_GradGen(freq, Nper, params)
 %   Gmax = max grad (mT/m)
 %   Smax = max slew (T/m/s)
 %   tsep = time for 180 pulse (ms)
-%   shape = gradient shape. One of {'trap','box','cos'}
+%   shape = gradient shape. One of {'trap' (default),'box','cos'}
 %   ttotal = total time available for diff grads (both sides of 180 added together). Only used for f=0 (otherwise its defined by Np and f) (ms)
 
 
@@ -77,6 +77,7 @@ function out = OGSE_GradGen(freq, Nper, params)
       halfPeriod = [ramp1;ones(2*subLength-2*ramptime,1);ramp2];
       fullLobe = [ramp1;ones(6*subLength-2*ramptime,1);ramp2]; % Only used when f=0
       halfLobe = [ramp1;ones(3*subLength-2*ramptime,1);ramp2];
+      ddeLobe = [ramp1;ones(3*subLength-2*ramptime-params.tsep/2,1);ramp2];
     case 'cos'
       t = linspace(0,pi/2,subLength+1).';
       t = t(1:end-1);
@@ -100,7 +101,7 @@ function out = OGSE_GradGen(freq, Nper, params)
   if params.niso>0
     if (freq==0)
       % Here Nsep is assumed to be the total time for diff grad.
-      [Giso, GhalfIso] = genIsoF0_qmastrap(floor(params.ttotal/(1000*dt)),Nsep,params);
+      [Giso, GhalfIso] = genIsoF0_qmastrap(floor(params.ttotal/(1000*dt)/2),Nsep,params);
     else
       [Giso, GhalfIso] = params.isofcn(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Nper);
     end
@@ -115,9 +116,9 @@ function out = OGSE_GradGen(freq, Nper, params)
     if (freq>0)
       error('dde not coded for freq>0')
     end
-    GbaseDDE = [zeros(Nsep+4*length(halfLobe),1),...
-      [halfLobe; -halfLobe; zeros(Nsep+2*length(halfLobe),1)],...
-      [zeros(Nsep+2*length(halfLobe),1); halfLobe; -halfLobe]];
+    GbaseDDE = [zeros(2*Nsep+4*length(ddeLobe),1),...
+      [ddeLobe; zeros(Nsep,1); -ddeLobe; zeros(Nsep+2*length(ddeLobe),1)],...
+      [zeros(Nsep+2*length(ddeLobe),1); ddeLobe; zeros(Nsep,1); -ddeLobe]];
     GhalfDDE = GbaseDDE(1:2*length(halfLobe),:);
     % Make length same as isotropic
     if params.niso > 0
@@ -172,7 +173,7 @@ function out = OGSE_GradGen(freq, Nper, params)
     ntot = ntot+params.ndir;
   end
 
-  % If both iso and linear together, scale iso grads to get consistent b.
+  % If both iso and linear together, scale grads to get consistent b.
   if (params.niso>0 && params.ndir>0) || (params.niso>0 && params.ndde>0) ||...
       (params.ndde>0 && params.ndir>0)
     b = zeros(length(G),1);
@@ -417,10 +418,7 @@ function params = setDefaults(params)
     params.ndde = 0;
   end
   if (~isfield(params,'tsep')) || isempty(params.tsep)
-    params.tsep = 6;
-  end
-  if (~isfield(params,'tsep')) || isempty(params.tsep)
-    params.tsep = 6;
+    params.tsep = 8;
   end
   if (~isfield(params,'ttotal')) || isempty(params.ttotal)
     params.ttotal = 60;
