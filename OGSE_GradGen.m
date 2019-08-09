@@ -246,7 +246,7 @@ end
 
 function [G, Ghalf] = genIsoF0_qmastrap(nHalf,Nsep,params)
   % Assume ta = tb as a first guess
-  tb = floor(nHalf/3);
+  tb = floor(nHalf*0.26); % Ratio found from qmastrap_makeLookupTable
   ta = floor((nHalf-tb)/2);
   Gy = [zeros(tb,1); makeTrap(ta,params); -makeTrap(ta,params)];
   Gx = [zeros(tb,1); makeTrap(2*ta,params)];
@@ -271,6 +271,16 @@ function [G, Ghalf] = genIsoF0_qmastrap(nHalf,Nsep,params)
   Ghalf{1} = [Gx,Gy,Gz];
   Ghalf{2} = [-flip(Gx,1), flip(Gy,1), -flip(Gz,1)];
   G = [Ghalf{1}; zeros(Nsep,3); Ghalf{2}];
+  % Rotate until Gx or Gz is maximized, or 45 deg (which ever comes first)
+  for phi = pi/180*(45:-1:0)
+    rotmat = [cos(phi) 0 -sin(phi); 0 1 0; sin(phi) 0 cos(phi)];
+    G2 = (rotmat*G')';
+    if (max(abs(G2(:,1))) < 1) || (max(abs(G2(tb+1:tb+2*ta,3))) < 1)
+        G = G2;
+        break;
+    end
+  end
+  Ghalf = 0; % TODO: this needs to get updated after rotation
 end
 
 function [G, Ghalf] = genIsoF0_old(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep)
