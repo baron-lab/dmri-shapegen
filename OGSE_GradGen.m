@@ -96,8 +96,9 @@ function out = OGSE_GradGen(freq, Nper, params)
   Nsep = round(params.tsep/1000/dt);
   G = cell(params.niso+params.ndir,1);
   ntot = 1;
-
+  
   % isotropic
+  numhalf = [];
   if params.niso>0
     if (freq==0)
       % Here Nsep is assumed to be the total time for diff grad.
@@ -105,10 +106,12 @@ function out = OGSE_GradGen(freq, Nper, params)
     else
       [Giso, GhalfIso] = params.isofcn(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Nper);
     end
+    numhalf = cat(1,numhalf,round(length(Giso)/2));
   end
   for n=1:params.niso
     G{ntot} = Giso;
     ntot = ntot+1;
+    numhalf = cat(1,numhalf,round(length(Giso)/2));
   end
 
   % dde
@@ -120,6 +123,7 @@ function out = OGSE_GradGen(freq, Nper, params)
       [ddeLobe; zeros(Nsep,1); -ddeLobe; zeros(Nsep+2*length(ddeLobe),1)],...
       [zeros(Nsep+2*length(ddeLobe),1); ddeLobe; zeros(Nsep,1); -ddeLobe]];
     GhalfDDE = GbaseDDE(1:2*length(halfLobe),:);
+    numhalfDDE = 2*length(halfLobe);
     % Make length same as isotropic
     if params.niso > 0
       GbaseDDE = [GbaseDDE; zeros(size(Giso,1)-size(GbaseDDE,1),1)];
@@ -131,6 +135,7 @@ function out = OGSE_GradGen(freq, Nper, params)
     % TODO: make b an input, so that this can be designed properly.
     Gbase = [fullLobe; zeros(Nsep,1); -fullLobe];
     GhalfLin = fullLobe;
+    numhalflin = length(fullLobe);
     if 0 %params.niso>0
       % Make b same as isotropic
       Gfact = sqrt(sum(cumsum(Giso(:,1)).^2)/sum(cumsum(Gbase(:,1)).^2));
@@ -162,6 +167,7 @@ function out = OGSE_GradGen(freq, Nper, params)
       G{ntot+nd} = (R*(GbaseDDE.')).';
     end
     ntot = ntot+params.ndde;
+    numhalf = cat(1,numhalf,repmat(numhalfDDE,[params.ndde,1]));
   end
 
   % Add in linear directions
@@ -171,6 +177,7 @@ function out = OGSE_GradGen(freq, Nper, params)
       G{ntot+nd} = [Gbase*dirs(nd+1,1), Gbase*dirs(nd+1,2), Gbase*dirs(nd+1,3)];
     end
     ntot = ntot+params.ndir;
+    numhalf = cat(1,numhalf,repmat(numhalflin,[params.ndir,1]));
   end
 
   % If both iso and linear together, scale grads to get consistent b.
@@ -196,6 +203,16 @@ function out = OGSE_GradGen(freq, Nper, params)
   for n=1:length(G)
     G{n} = G{n}*params.Gmax/1000; % SI units
     k = gam*cumsum(G{n},1)*dt;
+    % Conc grad terms
+    out.conc{n} = -G{n}(1:numhalf(n),:)'*G{n}(1:numhalf(n),:) + G{n}(numhalf(n)+1:end,:)'*G{n}(numhalf(n)+1:end,:);
+    if (0)
+        figure;
+        pairs = [1,1;2,2;3,3;1,2;1,3;2,3];
+        for np=1:6
+            subplot(6,1,np)
+            plot(G{n}(:,pairs(np,1)).*G{n}(:,pairs(np,2)))
+        end
+    end
     % Spectral moments
     w = (-length(k):length(k)-1)/length(k)/(2*params.dt);
     dw = w(2)-w(1);
