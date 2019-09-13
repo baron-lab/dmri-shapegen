@@ -144,6 +144,7 @@ function out = OGSE_GradGen(freq, Nper, params)
   else
     NperLin = Nper + (params.niso>0); % There's room for an extra period if iso is used
     [Gbase, GhalfLin] = genCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,NperLin);
+    numhalflin = length(GhalfLin);
   end
   % Make length same as isotropic
   if params.niso > 0
