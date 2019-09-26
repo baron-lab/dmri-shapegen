@@ -39,6 +39,10 @@ function out = OGSE_GradGen(freq, Nper, params)
 
   % Set values based on scheme (or lack thereof)
   params = setScheme(params);
+  
+  % scale slew by sqrt(3) to prevent slew overruns when waveforms are
+  % rotated
+  params.Smax = params.Smax/sqrt(3);
 
   % Define constants
   gam = 2*pi*42.576e6;
@@ -77,7 +81,7 @@ function out = OGSE_GradGen(freq, Nper, params)
       halfPeriod = [ramp1;ones(2*subLength-2*ramptime,1);ramp2];
       fullLobe = [ramp1;ones(6*subLength-2*ramptime,1);ramp2]; % Only used when f=0
       halfLobe = [ramp1;ones(3*subLength-2*ramptime,1);ramp2];
-      ddeLobe = [ramp1;ones(3*subLength-2*ramptime-params.tsep/2,1);ramp2];
+      ddeLobe = [ramp1;ones(3*subLength-2*ramptime-(params.tsep/dt)/2,1);ramp2];
     case 'cos'
       t = linspace(0,pi/2,subLength+1).';
       t = t(1:end-1);
@@ -153,7 +157,7 @@ function out = OGSE_GradGen(freq, Nper, params)
 
   % Add in DDE directions
   if params.ndde
-    dirs = getDirs(params.ndde);
+    dirs = getDirs(params.ndde,params.scheme);
     for nd=0:(params.ndde-1)
       % Get unit vector
       uv = dirs(nd+1,:)'/sqrt(sum(dirs(nd+1,:).^2));
@@ -173,7 +177,7 @@ function out = OGSE_GradGen(freq, Nper, params)
 
   % Add in linear directions
   if params.ndir
-    dirs = getDirs(params.ndir);
+    dirs = getDirs(params.ndir,params.scheme);
     for nd=0:(params.ndir-1)
       G{ntot+nd} = [Gbase*dirs(nd+1,1), Gbase*dirs(nd+1,2), Gbase*dirs(nd+1,3)];
     end
@@ -238,7 +242,7 @@ function out = OGSE_GradGen(freq, Nper, params)
 end
 
 function [G, Ghalf] = genIsoBaron(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np)
-  Ghalf = []; % This one can't be done on Budde seq, which is the point of Ghalf
+  Ghalf = []; % TODO
   Gx = [quarterPeriod1;-halfPeriod;halfPeriod];
   Gy = [quarterPeriod1; -halfPeriod];
   sgnx = -1;
@@ -287,8 +291,8 @@ function [G, Ghalf] = genIsoF0_qmastrap(nHalf,Nsep,params)
   % Finish building gradients
   Gz = [Gz1M*makeTrap(tb,params); -Gz2M*makeTrap(2*ta,params)];
   Ghalf{1} = [Gx,Gy,Gz];
-  Ghalf{2} = [-flip(Gx,1), flip(Gy,1), -flip(Gz,1)];
-  G = [Ghalf{1}; zeros(Nsep,3); Ghalf{2}];
+  Ghalf{2} = -[-flip(Gx,1), flip(Gy,1), -flip(Gz,1)];
+  G = [Ghalf{1}; zeros(Nsep,3); -Ghalf{2}];
   % Rotate until Gx or Gz is maximized, or 45 deg (which ever comes first)
   for phi = pi/180*(45:-1:0)
     rotmat = [cos(phi) 0 -sin(phi); 0 1 0; sin(phi) 0 cos(phi)];
@@ -298,32 +302,12 @@ function [G, Ghalf] = genIsoF0_qmastrap(nHalf,Nsep,params)
         break;
     end
   end
-  Ghalf = 0; % TODO: this needs to get updated after rotation
-end
-
-function [G, Ghalf] = genIsoF0_old(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep)
-  Ghalf = []; % This one can't be done on Budde seq, which is the point of Ghalf
-  % First set of grads
-  Gx1 = [halfPeriod;      -halfPeriod];
-  Gy1 = [halfPeriod;      -halfPeriod];
-  Gz1 = [-0.5*halfPeriod; 0.5*halfPeriod];
-  % 2nd set, with gap for 180
-  Gx2 = [halfPeriod;      zeros(Nsep,1); -halfPeriod];
-  Gy2 = [-0.5*halfPeriod; zeros(Nsep,1); 0.5*halfPeriod];
-  Gz2 = [halfPeriod;      zeros(Nsep,1); -halfPeriod];
-  % 3rd set
-  Gx3 = [-0.5*halfPeriod; 0.5*halfPeriod];
-  Gy3 = [halfPeriod;      -halfPeriod];
-  Gz3 = [halfPeriod;      -halfPeriod];
-  % Determine scaling and combine
-  Gfact = sqrt(sum(cumsum(Gx1).^2)/sum(cumsum(Gx2).^2));
-  G = [[Gx1;Gfact*Gx2;Gx3],...
-    [Gy1;Gfact*Gy2;Gy3],...
-    [Gz1;Gfact*Gz2;Gz3]];
+  Ghalf{1} = G(1:size(Ghalf{1},1),:); 
+  Ghalf{2} = -G(1+size(Ghalf{1},1)+Nsep:end,:); 
 end
 
 function [G, Ghalf] = genFamedCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np)
-  Ghalf = []; % This one can't be done on Budde seq, which is the point of Ghalf
+  Ghalf = []; % TODO
   Nq = length(quarterPeriod1) - 0.5*length(halfPeriod);
   Gx0 = [quarterPeriod1;-quarterPeriod2];
   Gx = Gx0;
@@ -381,15 +365,18 @@ function params = setScheme(params)
   end
 end
 
-function dirs = getDirs(ndir)
+function dirs = getDirs(ndir,scheme)
   switch ndir
   case 0
-  case 'x'
-    dirs = [1 0 0];
-  case 'y'
-    dirs = [0 1 0];
-  case 'z'
-    dirs = [0 0 1];
+  case 1
+      switch scheme
+      case 'x'
+        dirs = [1 0 0];
+      case 'y'
+        dirs = [0 1 0];
+      case 'z'
+        dirs = [0 0 1];
+      end
   case 4
     dirs = [1 1 1;...
       1 1 -1;...
@@ -461,7 +448,7 @@ function params = setDefaults(params)
     params.shape = 'trap';
   end
   if (~isfield(params,'dt')) || isempty(params.dt)
-    params.dt = 10e-6; % time resolution in sec
+    params.dt = 20e-6; % time resolution in sec
   end
   if ~isfield(params,'scheme')
     params.scheme = params.ndir; % Allows for named schemes with multiple f,b, etc.

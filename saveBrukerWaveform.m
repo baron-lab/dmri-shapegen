@@ -36,16 +36,16 @@ else
 end
 
 % Error checks
-if dt<10e-6
-  error('Time sampling must be 10us or greater')
+if dt<11e-6
+  error('Time sampling must be 11us or greater')
 end
 if iscell(G)
   tmp = [abs(diff(G{1},1)); abs(diff(G{2},1))];
 else
   tmp = abs(diff(G,1));
 end
-if any(tmp(:)>dt/risetimelim)
-  error('Slew rate higher than limit. risetime: %g, risetimeLim: %g', dt/max(tmp(:)), risetimelim)
+if any(tmp(:)>dt/risetimelim/sqrt(3)) % sqrt(3) factor protects against rotations
+  error('Slew rate higher than limit. risetime: %g, risetimeLim: %g', dt/max(tmp(:)), risetimelim/sqrt(3))
 end
 
 % Open file and add first line
@@ -64,14 +64,14 @@ if ~isempty(bfact)
   fprintf(fid, '##BFACTOR= %f\n', bfact);
 end
 fprintf(fid, '##NPOINTS= %d\n', nG);
-fprintf(fid, '##DURATION= 0.012\n', nG*dt);
+fprintf(fid, '##DURATION= %f\n', nG*dt);
 fprintf(fid, '##DIRECTIONVEC= %d %d %d\n', dvec);
 fprintf(fid, '##XYDATA= (T X Y Z)\n');
 
 % Add gradient shape
 if iscell(G)
   fprintf(fid, '%f %f %f\n', G{1}');
-  fprintf(fid, '##XYDATA2= (T X Y Z)\n');
+  fprintf(fid, '##XYDAT2= (T X Y Z)\n');
   fprintf(fid, '%f %f %f\n', G{2}');
 else
   fprintf(fid, '%f %f %f\n', G');

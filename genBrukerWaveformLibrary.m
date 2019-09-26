@@ -2,19 +2,20 @@
 rt = 185; % 185 us risetime of xmr
 params.Gmax = 350;
 params.Smax = params.Gmax/rt*1000;
-params.dt = 1e-5;
-dvec = [0 0 1];
+params.dt = 2e-5;
+dvec = [0 0 0]; % Required for directions to be ignored for isotropic
 
-%%% Isotropic, designed for b = 2200
+%%% Isotropic, designed for b ~ 2200
 params.niso = 1;
 params.ndir = 0;
-params.ttotal = 13;
-params.tsep = 8;
+params.ttotal = 22.5;
+params.tsep = 6;
 out = OGSE_GradGen(0, [], params);
 bfact = out.b(1)/(params.Gmax/1000).^2/2;
-Gdur = round(size(out.GhalfIso{1},1)*params.dt*1000);
-filename = sprintf('iso_dur%d_tsep%d_b%d', Gdur, params.tsep, round(out.b(1)));
-saveBrukerWaveform(filename,out.GhalfIso,params.dt,bfact,dvec,rt);
+Gdur = floor(size(out.GhalfIso{1},1)*out.params.dt*1000);
+Gdurp = round(1000*(size(out.GhalfIso{1},1)*out.params.dt*1000-Gdur));
+filename = sprintf('iso_dur%dp%d_tsep%d_b%d', Gdur, Gdurp, params.tsep, round(out.b(1)));
+saveBrukerWaveform(filename,out.GhalfIso,out.params.dt,bfact,dvec,rt);
 
 return
 
