@@ -1,4 +1,4 @@
-function tb_over_Nhalf = qmastrap_makeLookupTable
+function [tb_over_Nhalf, phiAll] = qmastrap_makeLookupTable
 % The end result is that there is only a very narrow range of ratios that
 % come out. tb/Nhalf = 0.26 would likely work for anything.
 
@@ -8,6 +8,7 @@ function tb_over_Nhalf = qmastrap_makeLookupTable
     NsepAll = round(linspace(nHalf/20,2*nHalf,10)); % TODO: maybe need a log scale?
     slewAll = linspace(50,500,10);
     tb_over_Nhalf = zeros(length(NsepAll),length(slewAll));
+    phiAll = zeros(length(NsepAll),length(slewAll));
     for n1 = 1:length(NsepAll)
         Nsep = NsepAll(n1);
         for n2 = 1:length(slewAll)
@@ -22,7 +23,7 @@ function tb_over_Nhalf = qmastrap_makeLookupTable
             dev = inf;
             tbdiff = inf;
             while (abs(dev) > 0.01) && (tbdiff > 0) % one percent tolerance for G
-                G = genIsoF0_qmastrap(Nsep,ta,tb,params);
+                [G,~,phiAll(n1,n2)] = genIsoF0_qmastrap(Nsep,ta,tb,params);
                 dev = 1-max(abs(G(1:tb,3)));
                 if dev>0
                     tbmax = tb;
@@ -44,7 +45,7 @@ function tb_over_Nhalf = qmastrap_makeLookupTable
 
 end
 
-function [G, Ghalf] = genIsoF0_qmastrap(Nsep,ta,tb,params)
+function [G, Ghalf, phi] = genIsoF0_qmastrap(Nsep,ta,tb,params)
     Gy = [zeros(tb,1); makeTrap(ta,params); -makeTrap(ta,params)];
     Gx = [zeros(tb,1); makeTrap(2*ta,params)];
     Gx_a = [Gx; zeros(Nsep,1); -flip(Gx,1)];
