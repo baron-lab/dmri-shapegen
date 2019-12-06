@@ -31,6 +31,12 @@ function genDirUFA_Siemens(Nhighlin, Nhighiso, Nlowlin, Nlowiso, Nb0, bhigh, blo
     % highlin
     cmd = sprintf('dirgen -cartesian -force %d tmp.txt', Nhighlin);
     [status, output] = system(cmd);
+    if status
+        fprintf(['mrtrix dirgen failed. Could be due to it trying to use a matlab version of a shared library. ',...
+        'To fix, make an exclude directory where offending file lives and move it into it. The offending '....
+        'file will be identified in below dirgen error message if this is the case.\n'])
+        error(output)
+    end
     f = fopen('tmp.txt','r');
     tmp = fscanf(f,'%f');
     fclose(f);
@@ -42,6 +48,12 @@ function genDirUFA_Siemens(Nhighlin, Nhighiso, Nlowlin, Nlowiso, Nb0, bhigh, blo
     % lowlin
     cmd = sprintf('dirgen -cartesian -force %d tmp.txt', Nlowlin);
     [status, output] = system(cmd);
+    if status
+        fprintf(['mrtrix dirgen failed. Could be due to it trying to use a matlab version of a shared library. ',...
+        'To fix, make an exclude directory where offending file lives and move it into it. The offending '....
+        'file will be identified in below dirgen error message if this is the case.\n'])
+        error(output)
+    end
     f = fopen('tmp.txt','r');
     tmp = fscanf(f,'%f');
     fclose(f);
