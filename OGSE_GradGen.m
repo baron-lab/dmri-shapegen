@@ -107,6 +107,7 @@ function out = OGSE_GradGen(freq, Nper, params)
     if (freq==0)
       % Here Nsep is assumed to be the total time for diff grad.
       [Giso, GhalfIso] = genIsoF0_qmastrap(floor(params.ttotal/(1000*dt)/2),Nsep,params);
+      %[Giso, GhalfIso] = genIsoF0_cardiacInspired(floor(params.ttotal/(1000*dt)/2),Nsep,params);
     else
       [Giso, GhalfIso] = params.isofcn(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Nper);
     end
@@ -304,6 +305,43 @@ function [G, Ghalf] = genIsoF0_qmastrap(nHalf,Nsep,params)
   end
   Ghalf{1} = G(1:size(Ghalf{1},1),:); 
   Ghalf{2} = -G(1+size(Ghalf{1},1)+Nsep:end,:); 
+end
+
+function [G, Ghalf] = genIsoF0_cardiacInspired(nHalf,Nsep,params)
+  ta = floor(nHalf/2);
+  Gz = makeTrap(nHalf,params);
+  Gz = [Gz; zeros(Nsep,1); -Gz];
+  Gx = [makeTrap(ta,params); -makeTrap(ta,params)];
+  Gx = [Gx; zeros(Nsep+(2*nHalf-4*ta),1); -Gx];
+  options = optimoptions('fsolve','Display','none');
+  for durR = 0.1:0.01:1
+    tb = floor(durR*nHalf);
+    pars_opt = fsolve(@(pars) createGyCost(pars,tb,Nsep,nHalf,Gz), [1,1], options);
+    if pars_opt(2) > 1
+      break;
+    end
+  end
+  [~, Gy] = createGyCost(pars_opt,tb,Nsep,nHalf,Gz);
+  % Get scaling correct
+  scl = max(abs(Gy));
+  Gy = Gy/scl;
+  Gz = Gz/scl;
+  kx = cumsum(Gx);
+  kz = cumsum(Gz);
+  Gx = Gx*sqrt(sum(kz.^2)/sum(kx.^2));
+  % Finish building gradients
+  Ghalf{1} = [Gx(1:nHalf),Gy(1:nHalf),Gz(1:nHalf)];
+  Ghalf{2} = -[Gx(nHalf+Nsep+1:end),Gy(nHalf+Nsep+1:end),Gz(nHalf+Nsep+1:end)];
+  G = [Ghalf{1}; zeros(Nsep,3); -Ghalf{2}];
+  % Function for fsolve above
+  function [resid,Gy] = createGyCost(pars,tb,Nsep,nHalf,Gx) % pars = [amp of lobe1, ratio of lobe2 amp/lobe1 amp]
+    Gy = pars(1)*[makeTrap(tb,params); -pars(2)*makeTrap(nHalf-tb,params)];
+    Gy = [Gy; zeros(Nsep,1); -flip(Gy,1)];
+    kx = cumsum(Gx);
+    ky = cumsum(Gy);
+    resid = [sum(ky.^2)-sum(kx.^2);
+      sum(kx.*ky)];
+  end
 end
 
 function [G, Ghalf] = genFamedCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np)
