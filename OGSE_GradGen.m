@@ -33,7 +33,7 @@ function out = OGSE_GradGen(freq, Nper, params)
     Nper = 2;
     error('Nper must be an integer 2 or larger.')
   end
-  if strcmp(params.isotype, 'FAMEDcos') && mod(Nper,2)
+  if strcmp(params.isotypef, 'FAMEDcos') && mod(Nper,2)
     warning('FAMEDcos is only isotropic with an even number of periods.')
   end
 
@@ -106,8 +106,14 @@ function out = OGSE_GradGen(freq, Nper, params)
   if params.niso>0
     if (freq==0)
       % Here Nsep is assumed to be the total time for diff grad.
-      [Giso, GhalfIso] = genIsoF0_qmastrap(floor(params.ttotal/(1000*dt)/2),Nsep,params);
-      %[Giso, GhalfIso] = genIsoF0_cardiacInspired(floor(params.ttotal/(1000*dt)/2),Nsep,params);
+      switch params.isotypef0
+      case 0
+        [Giso, GhalfIso] = genIsoF0_qmastrap(floor(params.ttotal/(1000*dt)/2),Nsep,params);
+      case 1
+        [Giso, GhalfIso] = genIsoF0_cardiacInspired(floor(params.ttotal/(1000*dt)/2),Nsep,params);
+      case 2
+        [Giso, GhalfIso] = genIsoF0_spectIso(floor(params.ttotal/(1000*dt)/2),Nsep,params);
+      end
     else
       [Giso, GhalfIso] = params.isofcn(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Nper);
     end
@@ -344,6 +350,17 @@ function [G, Ghalf] = genIsoF0_cardiacInspired(nHalf,Nsep,params)
   end
 end
 
+function [G, Ghalf] = genIsoF0_spectIso(nHalf,Nsep,params)
+  ta = floor(nHalf/6);
+  zbase = zeros(ta*2,1);
+  bipolarBase = [makeTrap(ta,params); -makeTrap(ta,params)];
+  Ghalf{1} = [[bipolarBase;zbase;zbase],...
+    [zbase;bipolarBase;zbase],...
+    [zbase;zbase;bipolarBase]];
+  Ghalf{2} = Ghalf{1};
+  G = [Ghalf{1}; zeros(Nsep,3); -Ghalf{2}];
+end
+
 function [G, Ghalf] = genFamedCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np)
   Ghalf = []; % TODO
   Nq = length(quarterPeriod1) - 0.5*length(halfPeriod);
@@ -395,7 +412,7 @@ function params = setScheme(params)
   case {'x','y','z'}
     params.ndir = 1;
   end
-  switch params.isotype
+  switch params.isotypef
   case 'FAMEDcos'
     params.isofcn = @(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np) genFamedCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np);
   case 'new1'
@@ -491,7 +508,15 @@ function params = setDefaults(params)
   if ~isfield(params,'scheme')
     params.scheme = params.ndir; % Allows for named schemes with multiple f,b, etc.
   end
-  if ~isfield(params,'isotype')
-    params.isotype = 'new1';
+  if ~isfield(params,'isotypef')
+    params.isotypef = 'new1';
+  end
+  if ~isfield(params,'isotypef0')
+    % 0: rotated trapezoidal QMAS (currently implemented on 3T and 7T). 
+    %    - no gradient moment cross terms, so channels can be permuted. May be useful for averaging out diffusion time anisotropy
+    % 1: more efficient scheme, inspired by https://onlinelibrary.wiley.com/doi/full/10.1002/nbm.4213
+    %    - has gradient moment cross terms between Gx and Gy, so gradient channels cannot be swapped (otherwise concomitant grad errors)
+    % 2: terribly innefficient, but perfectly isotropic when considering diffusion frequency content
+    params.isotypef0 = 0;
   end
 end
