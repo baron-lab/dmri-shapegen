@@ -351,13 +351,15 @@ function [G, Ghalf] = genIsoF0_cardiacInspired(nHalf,Nsep,params)
 end
 
 function [G, Ghalf] = genIsoF0_spectIso(nHalf,Nsep,params)
-  ta = floor(nHalf/6);
+  ta = floor(nHalf/4);
   zbase = zeros(ta*2,1);
   bipolarBase = [makeTrap(ta,params); -makeTrap(ta,params)];
-  Ghalf{1} = [[bipolarBase;zbase;zbase],...
-    [zbase;bipolarBase;zbase],...
-    [zbase;zbase;bipolarBase]];
-  Ghalf{2} = Ghalf{1};
+  Ghalf{1} = [[bipolarBase;bipolarBase],...
+    [bipolarBase;bipolarBase],...
+    [bipolarBase;-bipolarBase]];
+  Ghalf{2} = [[bipolarBase;-bipolarBase],...
+    [-bipolarBase;bipolarBase],...
+    [bipolarBase;bipolarBase]];
   G = [Ghalf{1}; zeros(Nsep,3); -Ghalf{2}];
 end
 
@@ -516,7 +518,7 @@ function params = setDefaults(params)
     %    - no gradient moment cross terms, so channels can be permuted. May be useful for averaging out diffusion time anisotropy
     % 1: more efficient scheme, inspired by https://onlinelibrary.wiley.com/doi/full/10.1002/nbm.4213
     %    - has gradient moment cross terms between Gx and Gy, so gradient channels cannot be swapped (otherwise concomitant grad errors)
-    % 2: terribly innefficient, but perfectly isotropic when considering diffusion frequency content
+    % 2: quite innefficient, but perfectly isotropic when considering diffusion frequency content
     params.isotypef0 = 0;
   end
 end
