@@ -133,10 +133,10 @@ function dirs = gendirs(ndir)
         1, -0.5, 1];
         dirs = dirs/1.5; % normalize
     otherwise
-        if ndirs<10
+        if ndir<10
             warning('Low number of directions. Suggested to use 3,4,6,or 9 directions for better spherical averaging.')
         end
-        cmd = sprintf('dirgen -cartesian -force %d tmp.txt', ndirs);
+        cmd = sprintf('dirgen -cartesian -force %d tmp.txt', ndir);
         [status, output] = system(cmd);
         if status
             fprintf(['mrtrix dirgen failed. Could be due to it trying to use a matlab version of a shared library. ',...
