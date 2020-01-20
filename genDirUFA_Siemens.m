@@ -1,10 +1,13 @@
-function genDirUFA_Siemens(Nhighlin, Nhighiso, Nmidlin, Nmidiso, Nlowlin, Nlowiso, bhigh, bmid, blow, filename)
+function out = genDirUFA_Siemens(Nhighlin, Nhighiso, Nmidlin, Nmidiso, Nlowlin, Nlowiso, bhigh, bmid, blow, filename)
 
     if nargin<10
         filename = 'dirs_uFA.dvs';
+    elseif ~strcmp(filename(end-3:end), '.dvs')
+        filename = [filename, '.dvs'];
     end
 
     Ntotal = Nhighlin + Nhighiso + Nmidlin + Nmidiso + Nlowlin + Nlowiso;
+    out = zeros(Ntotal,2);
 
     dirs = cell(Ntotal,1);
 
@@ -14,70 +17,112 @@ function genDirUFA_Siemens(Nhighlin, Nhighiso, Nmidlin, Nmidiso, Nlowlin, Nlowis
     val = 1.0;
     for n=1:Nhighiso
         m = round(1+dn*(n-1));
-        dirs{m} = sprintf('Vector[%d]=(%.1f,%.1f,%.1f,1,0)', m-1, val, val, val);
+        dirs{m} = sprintf('Vector[%d]=(%.1f,%.1f,%.1f,1,0)', m-1, val, 0, 0);
         val = -val;
+        out(m,:) = [val^2, 1];
+    end
+    
+    % Fill low evenly (may be advantageous for moco)
+    if (Nlowlin+Nlowiso)>0
+        if Nlowlin>0
+            tmp = gendirs(Nlowlin);
+            tmp = tmp*sqrt(blow/bhigh);
+        end
+        dn = Ntotal/(Nlowlin+Nlowiso);
+        val = sqrt(blow/bhigh);
+        nl=1;
+        ni=1;
+        for n=1:(Nlowlin+Nlowiso)
+            m0 = round(2+dn*(n-1));
+            m=m0;
+            % Find empty spot nearby
+            mshift = 1;
+            while (m>size(out,1)) || (m<1) || ~isempty(dirs{m})
+                if (m+mshift > 0) && (m+mshift <= size(out,1))
+                    m=m0+mshift;
+                end
+                if mshift>0
+                    mshift = mshift+1;
+                end
+                mshift = -mshift;
+            end
+            % Alternate between iso and lin
+            if ((ni <= Nlowiso) && mod(n,2)) || (nl > Nlowlin)
+                dirs{m} = sprintf('Vector[%d]=(%.5f,%.5f,%.5f,1,0)', m-1, val, 0, 0);
+                val = -val;
+                out(m,:) = [val^2, 1];
+                ni = ni+1;
+            elseif (nl <= Nlowlin)
+                dirs{m} = sprintf('Vector[%d]=(%.5f,%.5f,%.5f,2,0)', m-1, tmp(nl,1), tmp(nl,2), tmp(nl,3));
+                out(m,:) = [sum(tmp(nl,:).^2), 2];
+                nl=nl+1;
+            end
+        end
     end
 
-    % Fill rest (will randomize later) 
-    dirsRest = cell(Ntotal-Nhighiso,1);
-    m = 1;
-    % midiso
-    if Nmidiso>0
-        val = sqrt(bmid/bhigh);
-        for n=1:Nmidiso
-            dirsRest{m} = sprintf('(%.5f,%.5f,%.5f,1,0)', val, val, val);
-            val = -val;
-            m=m+1;
-        end
-    end
-    % lowiso
-    if Nlowiso>0
-        val = sqrt(blow/bhigh);
-        for n=1:Nlowiso
-            dirsRest{m} = sprintf('(%.5f,%.5f,%.5f,1,0)', val, val, val);
-            val = -val;
-            m=m+1;
-        end
-    end
     % highlin
     if Nhighlin>0
         tmp = gendirs(Nhighlin);
+        dn = Ntotal/Nhighlin;
         for n=1:Nhighlin
-            dirsRest{m} = sprintf('(%.5f,%.5f,%.5f,2,0)', tmp(n,1), tmp(n,2), tmp(n,3));
-            m=m+1;
+            m0 = round(1+dn*(n-1));
+            m=m0;
+            % Find empty spot nearby
+            mshift = 1;
+            while (m>size(out,1)) || (m<1) || ~isempty(dirs{m})
+                if (m+mshift > 0) && (m+mshift <= size(out,1))
+                    m=m0+mshift;
+                end
+                if mshift>0
+                    mshift = mshift+1;
+                end
+                mshift = -mshift;
+            end
+            dirs{m} = sprintf('Vector[%d]=(%.5f,%.5f,%.5f,2,0)', m-1, tmp(n,1), tmp(n,2), tmp(n,3));
+            out(m,:) = [sum(tmp(n,:).^2), 2];
         end
     end
+    
+    % midiso
+    if Nmidiso>0
+        val = sqrt(bmid/bhigh);
+        dn = Ntotal/Nmidiso;
+        for n=1:Nmidiso
+            m0 = round(1+dn*(n-1));
+            m=m0;
+            % Find empty spot nearby
+            mshift = 1;
+            while (m>size(out,1)) || (m<1) || ~isempty(dirs{m})
+                if (m+mshift > 0) && (m+mshift <= size(out,1))
+                    m=m0+mshift;
+                end
+                if mshift>0
+                    mshift = mshift+1;
+                end
+                mshift = -mshift;
+            end
+            dirs{m} = sprintf('Vector[%d]=(%.5f,%.5f,%.5f,1,0)', m-1, val, 0, 0);
+            val = -val;
+            out(m,:) = [val^2, 1];
+        end
+    end
+    
     % midlin
     if Nmidlin>0
         tmp = gendirs(Nmidlin);
         tmp = tmp*sqrt(bmid/bhigh); % Scale to get bvalue right
-        for n=1:Nlowlin
-            dirsRest{m} = sprintf('(%.5f,%.5f,%.5f,2,0)', tmp(n,1), tmp(n,2), tmp(n,3));
-            m=m+1;
+        n = 1;
+        for m=1:length(dirs)
+            if isempty(dirs{m})
+                dirs{m} = sprintf('Vector[%d]=(%.5f,%.5f,%.5f,2,0)', m-1, tmp(n,1), tmp(n,2), tmp(n,3));
+                out(m,:) = [sum(tmp(n,:).^2), 2];
+                n=n+1;
+            end
         end
     end
-    % lowlin
-    if Nlowlin>0
-        tmp = gendirs(Nlowlin);
-        tmp = tmp*sqrt(blow/bhigh); % Scale to get bvalue right
-        for n=1:Nlowlin
-            dirsRest{m} = sprintf('(%.5f,%.5f,%.5f,2,0)', tmp(n,1), tmp(n,2), tmp(n,3));
-            m=m+1;
-        end
-    end
+    
     if exist('tmp.txt', 'file')
         system('rm tmp.txt');
-    end
-    % Randomize
-    inds = randperm(Ntotal-Nhighiso);
-    
-    % Add to main cell array
-    m=1;
-    for n=1:length(dirs)
-        if isempty(dirs{n})
-            dirs{n} = [sprintf('Vector[%d]=',n-1), dirsRest{inds(m)}];
-            m=m+1;
-        end
     end
     
     % Write out file
@@ -91,6 +136,9 @@ function genDirUFA_Siemens(Nhighlin, Nhighiso, Nmidlin, Nmidiso, Nlowlin, Nlowis
         fprintf( fid, [dirs{n}, '\n'] );
     end
     fclose(fid);
+    
+    % Scale bvals
+    out(:,1) = out(:,1)*bhigh;
     
 end
 
