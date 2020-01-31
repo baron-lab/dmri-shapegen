@@ -18,14 +18,14 @@ function out = genDirUFA_Siemens(Nhighlin, Nhighiso, Nmidlin, Nmidiso, Nlowlin, 
     for n=1:Nhighiso
         m = round(1+dn*(n-1));
         dirs{m} = sprintf('Vector[%d]=(%.1f,%.1f,%.1f,1,0)', m-1, val, 0, 0);
-        val = -val;
+        %val = -val;
         out(m,:) = [val^2, 1];
     end
     
     % Fill low evenly (may be advantageous for moco)
     if (Nlowlin+Nlowiso)>0
         if Nlowlin>0
-            tmp = gendirs(Nlowlin);
+            tmp = gendirs(Nlowlin,blow);
             tmp = tmp*sqrt(blow/bhigh);
         end
         dn = Ntotal/(Nlowlin+Nlowiso);
@@ -49,7 +49,7 @@ function out = genDirUFA_Siemens(Nhighlin, Nhighiso, Nmidlin, Nmidiso, Nlowlin, 
             % Alternate between iso and lin
             if ((ni <= Nlowiso) && mod(n,2)) || (nl > Nlowlin)
                 dirs{m} = sprintf('Vector[%d]=(%.5f,%.5f,%.5f,1,0)', m-1, val, 0, 0);
-                val = -val;
+                %val = -val;
                 out(m,:) = [val^2, 1];
                 ni = ni+1;
             elseif (nl <= Nlowlin)
@@ -62,7 +62,7 @@ function out = genDirUFA_Siemens(Nhighlin, Nhighiso, Nmidlin, Nmidiso, Nlowlin, 
 
     % highlin
     if Nhighlin>0
-        tmp = gendirs(Nhighlin);
+        tmp = gendirs(Nhighlin,bhigh);
         dn = Ntotal/Nhighlin;
         for n=1:Nhighlin
             m0 = round(1+dn*(n-1));
@@ -102,14 +102,14 @@ function out = genDirUFA_Siemens(Nhighlin, Nhighiso, Nmidlin, Nmidiso, Nlowlin, 
                 mshift = -mshift;
             end
             dirs{m} = sprintf('Vector[%d]=(%.5f,%.5f,%.5f,1,0)', m-1, val, 0, 0);
-            val = -val;
+            %val = -val;
             out(m,:) = [val^2, 1];
         end
     end
     
     % midlin
     if Nmidlin>0
-        tmp = gendirs(Nmidlin);
+        tmp = gendirs(Nmidlin,bmid);
         tmp = tmp*sqrt(bmid/bhigh); % Scale to get bvalue right
         n = 1;
         for m=1:length(dirs)
@@ -142,7 +142,7 @@ function out = genDirUFA_Siemens(Nhighlin, Nhighiso, Nmidlin, Nmidiso, Nlowlin, 
     
 end
 
-function dirs = gendirs(ndir)
+function dirs = gendirs(ndir,bval)
     % NB: all directions schemes are normalized due to b-value scaling assumptions.
     switch ndir
     case 9
@@ -180,6 +180,13 @@ function dirs = gendirs(ndir)
         -0.5, 1, 1;
         1, -0.5, 1];
         dirs = dirs/1.5; % normalize
+    case 2
+        % should only be done if b=0
+        if bval>10
+            error('Use more than 2 directions for b>0')
+        end
+        dirs = [1 0 0;
+            -1 0 0];
     otherwise
         if ndir<10
             warning('Low number of directions. Suggested to use 3,4,6,or 9 directions for better spherical averaging.')
