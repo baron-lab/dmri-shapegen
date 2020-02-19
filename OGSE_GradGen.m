@@ -72,7 +72,7 @@ function out = OGSE_GradGen(freq, Nper, params)
       ramptime = ceil(params.Gmax/params.Smax/1000/dt/2)*2;
       ramp = linspace(0,1,ramptime+1);
       ramp1 = ramp(1:end-1).';
-      ramp2 = flipdim(ramp(2:end),2).';
+      ramp2 = flip(ramp(2:end),2).';
       if subLength-3*ramptime/2 < 0
         error('TODO: either have code account for long ramptime or change params')
       end
@@ -217,12 +217,20 @@ function out = OGSE_GradGen(freq, Nper, params)
     k = gam*cumsum(G{n},1)*dt;
     % Conc grad terms
     out.conc{n} = -G{n}(1:numhalf(n),:)'*G{n}(1:numhalf(n),:) + G{n}(numhalf(n)+1:end,:)'*G{n}(numhalf(n)+1:end,:);
-    if (0)
-        figure;
-        pairs = [1,1;2,2;3,3;1,2;1,3;2,3];
-        for np=1:6
-            subplot(6,1,np)
-            plot(G{n}(:,pairs(np,1)).*G{n}(:,pairs(np,2)))
+    if (any(abs(out.conc{n}(:))>0))
+        warning('Waveform has non-zero concomitant terms for array %d',n);
+        disp(out.conc{n})
+        if (0)
+            figure;
+            pairs = [1,1;2,2;3,3;1,2;1,3;2,3];
+            for np=1:6
+                subplot(6,1,np)
+                plot(G{n}(:,pairs(np,1)).*G{n}(:,pairs(np,2)))
+                ylabel(sprintf('axes %d, %d', pairs(np,1),pairs(np,2)));
+                if np==1
+                    title('phase from concomitant terms')
+                end
+            end
         end
     end
     % Spectral moments
@@ -241,8 +249,12 @@ function out = OGSE_GradGen(freq, Nper, params)
 
   % Save outputs
   out.params = params;
+  out.freq = freq;
   out.G = G;
-  out.GhalfLin = GhalfLin;
+  out.GhalfLin = [];
+  if params.ndir > 0
+    out.GhalfLin = GhalfLin;
+  end
   out.GhalfIso = GhalfIso;
   out.GhalfDDE = GhalfDDE;
 
@@ -322,10 +334,18 @@ function [G, Ghalf] = genIsoF0_cardiacInspired(nHalf,Nsep,params)
   options = optimoptions('fsolve','Display','none');
   for durR = 0.1:0.01:1
     tb = floor(durR*nHalf);
-    pars_opt = fsolve(@(pars) createGyCost(pars,tb,Nsep,nHalf,Gz), [1,1], options);
+    try
+        pars_opt = fsolve(@(pars) createGyCost(pars,tb,Nsep,nHalf,Gz), [1,1], options);
+    catch
+        pars_opt = [0 0];
+    end
     if pars_opt(2) > 1
+      % Stop when the two lobes are close to the same amp
       break;
     end
+  end
+  if durR == 1
+      error('Could not find iso waveform');
   end
   [~, Gy] = createGyCost(pars_opt,tb,Nsep,nHalf,Gz);
   % Get scaling correct
@@ -342,7 +362,9 @@ function [G, Ghalf] = genIsoF0_cardiacInspired(nHalf,Nsep,params)
   % Function for fsolve above
   function [resid,Gy] = createGyCost(pars,tb,Nsep,nHalf,Gx) % pars = [amp of lobe1, ratio of lobe2 amp/lobe1 amp]
     Gy = pars(1)*[makeTrap(tb,params); -pars(2)*makeTrap(nHalf-tb,params)];
-    Gy = [Gy; zeros(Nsep,1); -flip(Gy,1)];
+    Gy2 = -pars(1)*[-pars(2)*makeTrap(nHalf-tb,params); makeTrap(tb,params)];
+    %Gy = [Gy; zeros(Nsep,1); -flip(Gy,1)];
+    Gy = [Gy; zeros(Nsep,1); Gy2];
     kx = cumsum(Gx);
     ky = cumsum(Gy);
     resid = [sum(ky.^2)-sum(kx.^2);
@@ -467,11 +489,11 @@ function dirs = getDirs(ndir,scheme)
   end
 end
 
-function trap =  makeTrap(ntotal,params)
+function trap = makeTrap(ntotal,params)
   nramp = ceil(params.Gmax/params.Smax/1000/params.dt);
   ramp = linspace(0,1,nramp+1);
   ramp1 = ramp(1:end-1).';
-  ramp2 = flipdim(ramp(2:end),2).';
+  ramp2 = flip(ramp(2:end),2).';
   ntop = ntotal - 2*nramp;
   if ntop<0
     error('Requested trap too short')
@@ -496,6 +518,8 @@ function params = setDefaults(params)
     params.ttotal = 60;
   end
   if (~isfield(params,'Smax')) || isempty(params.Smax)
+    % 185 us ramptime for Bruker xmr
+    % 100 us ramptime for Bruker grad insert
     params.Smax = 333; % AC84
   end
   if (~isfield(params,'Gmax')) || isempty(params.Gmax)
