@@ -6,20 +6,21 @@ GdurIso = [];
 % Overloaded function. arg1 can either be a filename for saving, or a
 % struct that is outputted from OGSE_GradGen
 if isstruct(arg1)
-    filenamebase = sprintf('_tsep%d_b%d', arg1.params.tsep, round(max(arg1.b)));
+    tsep = arg1.params.tsep;
+    filenamebase = sprintf('_tsep%dp%d_b%d', floor(tsep), round(10*(tsep-floor(tsep))), round(max(arg1.b)));
     if ~isempty(arg1.GhalfLin)
         GdurLin = size(arg1.GhalfLin,1)*arg1.params.dt*1000;
-        if arg1.freq>0
-            filename = sprintf('ogse_f%d_dur%d%s', arg1.freq, round(GdurLin*1000), filenamebase);
-        else
-            filename = sprintf('pgse_dur%d%s', round(GdurLin*1000), filenamebase);
-        end
+        filename = sprintf('ogse_f%d_dur%d%s', arg1.freq, round(GdurLin*1000), filenamebase);
         subfunc(filename,arg1.GhalfLin,arg1.params.dt,[1 0 0]);
+        % Always save a basic trapezoid waveform of same duration
+        subfunc(sprintf('pgse_dur%d',round(1000*GdurLin)),[1 0 0],GdurLin/1000,[1 0 0]);
     end
     if ~isempty(arg1.GhalfIso)
         GdurIso = size(arg1.GhalfIso{1},1)*arg1.params.dt*1000;
         filename = sprintf('iso_f%d_dur%d%s', arg1.freq, round(GdurIso*1000), filenamebase);
         subfunc(filename,arg1.GhalfIso,arg1.params.dt,[0 0 0]);
+        % Always save a basic pgse waveform of same duration
+        subfunc(sprintf('pgse_dur%d',round(1000*GdurIso)),[1 0 0],GdurIso/1000,[1 0 0]);
     end
     if ~isempty(arg1.GhalfDDE)
         warning('DDE not saved because not recommended for single spin echo')

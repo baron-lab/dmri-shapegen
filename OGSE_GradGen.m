@@ -14,7 +14,10 @@ function out = OGSE_GradGen(freq, Nper, params)
 %   tsep = time for 180 pulse (ms)
 %   shape = gradient shape. One of {'trap' (default),'box','cos'}
 %   ttotal = total time available for diff grads (both sides of 180 added together). Only used for f=0 (otherwise its defined by Np and f) (ms)
-
+%   refGrad = [gradAmp [mT/m], gradFlatTopDur [ms], rampDur [ms]]. e.g., in bruker
+%       diffWaveform sequence, look at RefSliceGrad, RefPul.Length,
+%       riseTime on single parameter tab.
+%       ONLY used for isotropic encoding
 
   % Set any missing inputs
   if nargin < 3
@@ -97,7 +100,7 @@ function out = OGSE_GradGen(freq, Nper, params)
   end
 
   % Build waveforms
-  Nsep = round(params.tsep/1000/dt);
+  Nsep = 2*round(0.5*params.tsep/1000/dt);
   G = cell(params.niso+params.ndir,1);
   ntot = 1;
   
@@ -286,17 +289,40 @@ function [G, Ghalf] = genIsoBaron(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,
 end
 
 function [G, Ghalf] = genIsoF0_qmastrap(nHalf,Nsep,params)
+  % Because it's easier to compute, ss is assumed to be on Gx
+  % NB: this is not quite right for SS grad inclusion, because it is
+  % getting rotated too...
+  if abs(params.refGrad(1)) > 0
+    rmp = linspace(0,1,1+round(params.refGrad(3)/params.dt/1000))';
+    rmp = rmp(1:end-1);
+    Gsl = [rmp; ones(2*round(0.5*params.refGrad(2)/params.dt/1000),1); flip(rmp,1)];
+    Gsl(end/2+1:end) = -Gsl(end/2+1:end); % spin echo
+    Gsl = Gsl*params.refGrad(1)/params.Gmax;
+    NrefG = length(Gsl);
+    if mod(Nsep,2)
+        error('Even Nsep assumed')
+    end
+  else
+    Gsl = [];
+    NrefG = 0;
+  end
   % Assume ta = tb as a first guess
   tb = floor(nHalf*0.26); % Ratio found from qmastrap_makeLookupTable
   ta = floor((nHalf-tb)/2);
   Gy = [zeros(tb,1); makeTrap(ta,params); -makeTrap(ta,params)];
   Gx = [zeros(tb,1); makeTrap(2*ta,params)];
-  Gx_a = [Gx; zeros(Nsep,1); -flip(Gx,1)];
+  Gx_a = [Gx; zeros(Nsep/2-NrefG/2,1); Gsl; zeros(Nsep/2-NrefG/2,1); -flip(Gx,1)];
   kx_a = cumsum(Gx_a);
   byy = 2*sum(cumsum(Gy).^2);
-  GxM = sqrt(byy/sum(kx_a.^2));
-  Gx = Gx*GxM;
-  kx_a = kx_a*GxM;
+  bxx = sum(kx_a.^2);
+  while abs(bxx - byy)/byy > 1e-4
+    % Scale bxx
+    GxM = sqrt(byy/bxx);
+    Gx = Gx*GxM;
+    Gx_a = [Gx; zeros(Nsep/2-NrefG/2,1); Gsl; zeros(Nsep/2-NrefG/2,1); -flip(Gx,1)];
+    kx_a = cumsum(Gx_a);
+    bxx = sum(kx_a.^2);
+  end
   % Need to find Gz amplitudes that nullify xz xterm and get right bzz
   kz1 = cumsum([makeTrap(tb,params); zeros(4*ta+Nsep,1); -makeTrap(tb,params)]);
   kz2 = cumsum([zeros(tb,1); -makeTrap(2*ta,params); zeros(Nsep,1); makeTrap(2*ta,params); zeros(tb,1)]);
@@ -312,6 +338,7 @@ function [G, Ghalf] = genIsoF0_qmastrap(nHalf,Nsep,params)
   Ghalf{1} = [Gx,Gy,Gz];
   Ghalf{2} = -[-flip(Gx,1), flip(Gy,1), -flip(Gz,1)];
   G = [Ghalf{1}; zeros(Nsep,3); -Ghalf{2}];
+  G(:,1) = Gx_a;
   % Rotate until Gx or Gz is maximized, or 45 deg (which ever comes first)
   for phi = pi/180*(45:-1:0)
     rotmat = [cos(phi) 0 -sin(phi); 0 1 0; sin(phi) 0 cos(phi)];
@@ -326,46 +353,69 @@ function [G, Ghalf] = genIsoF0_qmastrap(nHalf,Nsep,params)
 end
 
 function [G, Ghalf] = genIsoF0_cardiacInspired(nHalf,Nsep,params)
+  if abs(params.refGrad(1)) > 0
+    rmp = linspace(0,1,1+round(params.refGrad(3)/params.dt/1000))';
+    rmp = rmp(1:end-1);
+    Gsl = [rmp; ones(2*round(0.5*params.refGrad(2)/params.dt/1000),1); flip(rmp,1)];
+    Gsl(end/2+1:end) = -Gsl(end/2+1:end); % spin echo
+    Gsl = Gsl*params.refGrad(1)/params.Gmax;
+    NrefG = length(Gsl);
+    if mod(Nsep,2)
+        error('Even Nsep assumed')
+    end
+  else
+    Gsl = [];
+    NrefG = 0;
+  end
   ta = floor(nHalf/2);
-  Gz = makeTrap(nHalf,params);
-  Gz = [Gz; zeros(Nsep,1); -Gz];
+  GzEnds = makeTrap(nHalf,params);
+  GzMid = [zeros(Nsep/2-NrefG/2,1); Gsl; zeros(Nsep/2-NrefG/2,1)];
   Gx = [makeTrap(ta,params); -makeTrap(ta,params)];
   Gx = [Gx; zeros(Nsep+(2*nHalf-4*ta),1); -Gx];
   options = optimoptions('fsolve','Display','none');
-  for durR = 0.1:0.01:1
+  deldurR = 0.01;
+  durRstart = 0.1;
+  for durR = durRstart:deldurR:1
     tb = floor(durR*nHalf);
     try
-        pars_opt = fsolve(@(pars) createGyCost(pars,tb,Nsep,nHalf,Gz), [1,1], options);
+        pars_opt = fsolve(@(pars) createGyCost(pars,tb,Nsep,nHalf,GzEnds,GzMid), [1,1], options);
     catch
         pars_opt = [0 0];
     end
     if pars_opt(2) > 1
+      if durR == durRstart
+          error('Could not find iso waveform; try lowering durRstart');
+      end
       % Stop when the two lobes are close to the same amp
+      tb = floor((durR-deldurR)*nHalf);
+      pars_opt = fsolve(@(pars) createGyCost(pars,tb,Nsep,nHalf,GzEnds,GzMid), [1,1], options);
       break;
     end
   end
   if durR == 1
       error('Could not find iso waveform');
   end
-  [~, Gy] = createGyCost(pars_opt,tb,Nsep,nHalf,Gz);
+  [~, Gy, Gz] = createGyCost(pars_opt,tb,Nsep,nHalf,GzEnds,GzMid);
   % Get scaling correct
-  scl = max(abs(Gy));
-  Gy = Gy/scl;
-  Gz = Gz/scl;
+  if max(abs(Gy)) > 1
+    error('Iso Gy scaling incorrect');
+  end
   kx = cumsum(Gx);
   kz = cumsum(Gz);
   Gx = Gx*sqrt(sum(kz.^2)/sum(kx.^2));
   % Finish building gradients
   Ghalf{1} = [Gx(1:nHalf),Gy(1:nHalf),Gz(1:nHalf)];
   Ghalf{2} = -[Gx(nHalf+Nsep+1:end),Gy(nHalf+Nsep+1:end),Gz(nHalf+Nsep+1:end)];
-  G = [Ghalf{1}; zeros(Nsep,3); -Ghalf{2}];
+  %G = [Ghalf{1}; zeros(Nsep,3); -Ghalf{2}];
+  G = [Gx, Gy, Gz];
   % Function for fsolve above
-  function [resid,Gy] = createGyCost(pars,tb,Nsep,nHalf,Gx) % pars = [amp of lobe1, ratio of lobe2 amp/lobe1 amp]
-    Gy = pars(1)*[makeTrap(tb,params); -pars(2)*makeTrap(nHalf-tb,params)];
-    Gy2 = -pars(1)*[-pars(2)*makeTrap(nHalf-tb,params); makeTrap(tb,params)];
+  function [resid,Gy,Gz] = createGyCost(pars,tb,Nsep,nHalf,GzEnds,GzMid) % pars = [amp of lobe1, ratio of lobe2 amp/lobe1 amp]
+    Gz = [pars(1)*GzEnds; GzMid; -pars(1)*GzEnds];
+    Gy = [makeTrap(tb,params); -pars(2)*makeTrap(nHalf-tb,params)];
+    Gy2 = [pars(2)*makeTrap(nHalf-tb,params); -makeTrap(tb,params)];
     %Gy = [Gy; zeros(Nsep,1); -flip(Gy,1)];
     Gy = [Gy; zeros(Nsep,1); Gy2];
-    kx = cumsum(Gx);
+    kx = cumsum(Gz);
     ky = cumsum(Gy);
     resid = [sum(ky.^2)-sum(kx.^2);
       sum(kx.*ky)];
@@ -544,5 +594,12 @@ function params = setDefaults(params)
     %    - has gradient moment cross terms between Gx and Gy, so gradient channels cannot be swapped (otherwise concomitant grad errors)
     % 2: quite innefficient, but perfectly isotropic when considering diffusion frequency content
     params.isotypef0 = 0;
+  end
+  if ~isfield(params,'refGrad')
+      %   refGrad = [gradAmp [mT/m], gradFlatTopDur [ms], rampDur [ms]]. e.g., in bruker
+        %       diffWaveform sequence, look at RefSliceGrad, RefPul.Length,
+        %       riseTime on single parameter tab
+      % Only used for isotropic encoding
+      params.refGrad = [0 0 0];
   end
 end
