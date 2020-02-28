@@ -1,4 +1,4 @@
-function out = genDirUFA_Siemens(Niso, Nlin, b_all, filename, platform)
+function out = genDirUFA(Niso, Nlin, b_all, filename, platform)
     % TODO: this should be a vector of N and b, to make it more general.
 
 
