@@ -1,4 +1,4 @@
-function out = genDirUFA_Siemens(Nhighlin, Nhighiso, Nmidlin, Nmidiso, Nlowlin, Nlowiso, bhigh, bmid, blow, filename, platform)
+function out = genDirUFA_Siemens(Niso, Nlin, b_all, filename, platform)
     % TODO: this should be a vector of N and b, to make it more general.
 
 
@@ -6,152 +6,74 @@ function out = genDirUFA_Siemens(Nhighlin, Nhighiso, Nmidlin, Nmidiso, Nlowlin, 
         setenv('PATH', [getenv('PATH') ':~/mrtrix3/bin']);
     end
 
-    if nargin<11
+    if nargin<5
         % 0: siemens
         % 1: bruker
         platform = 0;
     end
-    if nargin<10 || isempty(filename)
+    if nargin<4 || isempty(filename)
         filename = 'dirs_uFA';
     end
 
     % Check for incompatibilities
-    if (platform == 1) && (Nhighiso || Nmidiso || Nlowiso)
+    if (platform == 1) && any(Niso)
         warning('For bruker, can not specify different numbers of directions for linear and iso. Ignoring iso directions.')
-        Nhighiso = 0;
-        Nmidiso = 0;
-        Nlowiso = 0;
+        Niso = zeros(size(Niso));
     end
 
-    Ntotal = Nhighlin + Nhighiso + Nmidlin + Nmidiso + Nlowlin + Nlowiso;
+    Ntotal = sum(Niso) + sum(Nlin);
     out = zeros(Ntotal,2);
-
-    %dirs = cell(Ntotal,1);
     dirs = zeros(Ntotal,5);
     isFilled = false(Ntotal,1);
+    Nshells = length(b_all);
+    bmax = max(b_all);
+    Niso = Niso(:);
+    Nlin = Nlin(:);
+    b_all = b_all(:);
 
-    % Fill isohigh. Use alternating sign to get pos and neg eddy currents (more robust correction when you have both)
-    % These are distributed evenly for gradient duty cycle reduction (this is the most demanding case)
-    dn = Ntotal/Nhighiso;
-    val = 1.0;
-    for n=1:Nhighiso
-        m = round(1+dn*(n-1));
-        %dirs{m} = sprintf('Vector[%d]=(%.1f,%.1f,%.1f,1,0)', m-1, val, 0, 0);
-        dirs(m,:) = [val 0 0 1 0];
-        isFilled(m) = true;
-        %val = -val;
-        out(m,:) = [val^2, 1];
-    end
-    
-    % Fill low evenly (may be advantageous for moco)
-    if (Nlowlin+Nlowiso)>0
-        if Nlowlin>0
-            tmp = gendirs(Nlowlin,blow);
-            tmp = tmp*sqrt(blow/bhigh);
-        end
-        dn = Ntotal/(Nlowlin+Nlowiso);
-        val = sqrt(blow/bhigh);
-        nl=1;
-        ni=1;
-        for n=1:(Nlowlin+Nlowiso)
-            m0 = round(2+dn*(n-1));
-            m=m0;
-            % Find empty spot nearby
-            mshift = 1;
-            while (m>size(out,1)) || (m<1) || isFilled(m)
-                if (m+mshift > 0) && (m+mshift <= size(out,1))
-                    m=m0+mshift;
-                end
-                if mshift>0
-                    mshift = mshift+1;
-                end
-                mshift = -mshift;
+    % Append all of iso and linear together
+    [b_comb, indsort] = sort(b_all,'descend');
+    b_comb = [b_comb(:); b_comb(:)];
+    N_comb = [Niso(indsort); Nlin(indsort)];
+    % Alternate been max and min b-values to distribute grad heating
+    inds = upsample(1:Nshells,2,0) + upsample(2*Nshells:-1:Nshells+1,2,1); 
+    for nSh = 1:2*Nshells
+        currInd = inds(nSh);
+        if N_comb(currInd) > 0
+            if currInd > Nshells
+                % linear encoding
+                val = gendirs(N_comb(currInd),b_comb(currInd));
+                typeFlag = 2;
+            else
+                % isotropic encoding
+                val = repmat([1 0 0], [N_comb(currInd) 1]);
+                typeFlag = 1;
             end
-            % Alternate between iso and lin
-            if ((ni <= Nlowiso) && mod(n,2)) || (nl > Nlowlin)
-                %dirs{m} = sprintf('Vector[%d]=(%.5f,%.5f,%.5f,1,0)', m-1, val, 0, 0);
-                dirs(m,:) = [val 0 0 1 0];
+            val = val*sqrt(b_comb(currInd)/bmax);
+            dn = Ntotal/N_comb(currInd);
+            for n = 1:N_comb(currInd)
+                % Find empty spot nearby
+                m0 = round(1+dn*(n-1));
+                m=m0;
+                mshift = 1;
+                while (m>size(out,1)) || (m<1) || isFilled(m)
+                    if (m+mshift > 0) && (m+mshift <= size(out,1))
+                        m=m0+mshift;
+                    end
+                    if mshift>0
+                        mshift = mshift+1;
+                    end
+                    mshift = -mshift;
+                end
+                % Fill in dirs
+                dirs(m,:) = [val(n,:) typeFlag 0];
+                out(m,:) = [b_comb(currInd), typeFlag];
                 isFilled(m) = true;
-                %val = -val;
-                out(m,:) = [val^2, 1];
-                ni = ni+1;
-            elseif (nl <= Nlowlin)
-                %dirs{m} = sprintf('Vector[%d]=(%.5f,%.5f,%.5f,2,0)', m-1, tmp(nl,1), tmp(nl,2), tmp(nl,3));
-                dirs(m,:) = [tmp(nl,:) 2 0];
-                isFilled(m) = true;
-                out(m,:) = [sum(tmp(nl,:).^2), 2];
-                nl=nl+1;
             end
         end
     end
-
-    % highlin
-    if Nhighlin>0
-        tmp = gendirs(Nhighlin,bhigh);
-        dn = Ntotal/Nhighlin;
-        for n=1:Nhighlin
-            m0 = round(1+dn*(n-1));
-            m=m0;
-            % Find empty spot nearby
-            mshift = 1;
-            while (m>size(out,1)) || (m<1) || isFilled(m)
-                if (m+mshift > 0) && (m+mshift <= size(out,1))
-                    m=m0+mshift;
-                end
-                if mshift>0
-                    mshift = mshift+1;
-                end
-                mshift = -mshift;
-            end
-            %dirs{m} = sprintf('Vector[%d]=(%.5f,%.5f,%.5f,2,0)', m-1, tmp(n,1), tmp(n,2), tmp(n,3));
-            dirs(m,:) = [tmp(n,:) 2 0];
-            isFilled(m) = true;
-            out(m,:) = [sum(tmp(n,:).^2), 2];
-        end
-    end
-    
-    % midiso
-    if Nmidiso>0
-        val = sqrt(bmid/bhigh);
-        dn = Ntotal/Nmidiso;
-        for n=1:Nmidiso
-            m0 = round(1+dn*(n-1));
-            m=m0;
-            % Find empty spot nearby
-            mshift = 1;
-            while (m>size(out,1)) || (m<1) || isFilled(m)
-                if (m+mshift > 0) && (m+mshift <= size(out,1))
-                    m=m0+mshift;
-                end
-                if mshift>0
-                    mshift = mshift+1;
-                end
-                mshift = -mshift;
-            end
-            %dirs{m} = sprintf('Vector[%d]=(%.5f,%.5f,%.5f,1,0)', m-1, val, 0, 0);
-            dirs(m,:) = [val 0 0 1 0];
-            isFilled(m) = true;
-            %val = -val;
-            out(m,:) = [val^2, 1];
-        end
-    end
-    
-    % midlin
-    if Nmidlin>0
-        tmp = gendirs(Nmidlin,bmid);
-        tmp = tmp*sqrt(bmid/bhigh); % Scale to get bvalue right
-        n = 1;
-        for m=1:length(dirs)
-            if ~isFilled(m)
-                %dirs{m} = sprintf('Vector[%d]=(%.5f,%.5f,%.5f,2,0)', m-1, tmp(n,1), tmp(n,2), tmp(n,3));
-                dirs(m,:) = [tmp(n,:) 2 0];
-                isFilled(m) = true;
-                out(m,:) = [sum(tmp(n,:).^2), 2];
-                n=n+1;
-            end
-        end
-    end
-    
+  
+    % Clean up left-over tmp files from gendirs
     if exist('tmp.txt', 'file')
         system('rm tmp.txt');
     end
@@ -159,24 +81,43 @@ function out = genDirUFA_Siemens(Nhighlin, Nhighiso, Nmidlin, Nmidiso, Nlowlin, 
     % Write out file
     switch platform
     case 0
-        if ~strcmp(filename(end-3:end), '.dvs')
+        if length(filename)<4 || ~strcmp(filename(end-3:end), '.dvs')
             filename = [filename, '.dvs'];
         end
         fid = fopen( filename, 'wt' );
-        fprintf( fid, '#Gradient scheme for uFA: Nhighlin = %d, Nhighiso = %d, Nmidlin = %d, Nmidiso = %d, Nlowlin = %d, Nlowiso = %d, bmid/bhigh=%.2f, blow/bhigh=%.2f\n\n\n',...
-            Nhighlin, Nhighiso, Nmidlin, Nmidiso, Nlowlin, Nlowiso, bmid/bhigh, blow/bhigh);
+        fprintf( fid, '#Gradient scheme for uFA: Niso = ' );
+        for n=1:length(Niso)-1
+            fprintf( fid, '%d,', Niso(n) );
+        end
+        fprintf( fid, '%d; Nlin = ', Niso(end) );
+        for n=1:length(Nlin)-1
+            fprintf( fid, '%d,', Nlin(n) );
+        end
+        fprintf( fid, '%d; b = ', Nlin(end) );
+        for n=1:length(b_all)-1
+            fprintf( fid, '%d,', b_all(n) );
+        end
+        fprintf( fid, '%d\n\n\n', b_all(end) );
         fprintf( fid, '[directions=%d]\n\n\n', Ntotal );
         fprintf( fid, 'coordinatesystem = xyz\n\n' );
         fprintf( fid, 'normalisation = none\n\n\n' );
         for n=1:length(dirs)
-            fprintf( fid, ['Vector[%d]=(%.5f,%.5f,%.5f,%d,%d)\n'], n-1, dirs(n,1), dirs(n,2), dirs(n,3), dirs(n,4), dirs(n,5) );
+            fprintf( fid, 'Vector[%d]=(%.5f,%.5f,%.5f,%d,%d)\n', n-1, dirs(n,1), dirs(n,2), dirs(n,3), dirs(n,4), dirs(n,5) );
         end
         fclose(fid);
     case 1
-        if ~strcmp(filename(end-3:end), '.dat')
-            filename = sprintf('%s_shells_%d_%d_%d_dirs_%d_%d_%d.dat', filename, round(bhigh),...
-                round(bmid), round(blow), Nhighlin, Nmidlin, Nlowlin);
+        if length(filename)>3 && strcmp(filename(end-3:end), '.dat')
+            filename = filename(1:end-4);
         end
+        filename = sprintf('%s_shells', filename);
+        for n=1:length(b_all)
+            filename = [filename, sprintf('_%d', round(b_all(n)))];
+        end
+        filename = [filename, '_dirs'];
+        for n=1:length(Nlin)
+            filename = [filename, sprintf('_%d', Nlin(n))];
+        end
+        filename = [filename, '.dat'];
         fid = fopen( filename, 'wt' );
         fprintf(fid, '[directions=%d]\n', Ntotal);
         fprintf(fid, 'CoordinateSystem = xyz\n');
@@ -188,9 +129,6 @@ function out = genDirUFA_Siemens(Nhighlin, Nhighiso, Nmidlin, Nmidiso, Nlowlin, 
     otherwise
         error('unknown platform')
     end
-    
-    % Scale bvals
-    out(:,1) = out(:,1)*bhigh;
     
 end
 
