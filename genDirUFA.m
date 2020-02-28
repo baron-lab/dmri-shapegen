@@ -1,6 +1,4 @@
 function out = genDirUFA(Niso, Nlin, b_all, filename, platform)
-    % TODO: this should be a vector of N and b, to make it more general.
-
 
     if ismac
         setenv('PATH', [getenv('PATH') ':~/mrtrix3/bin']);
