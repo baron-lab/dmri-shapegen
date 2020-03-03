@@ -1,4 +1,4 @@
-function dirs = genDirOGSE_Siemens(Navepgse, Naveogse, Nb0, freq, filename, ndir, platform)
+function dirs = genDirOGSE(Navepgse, Naveogse, Nb0, freq, filename, ndir, platform)
 
     if nargin<7
         % 0: siemens
