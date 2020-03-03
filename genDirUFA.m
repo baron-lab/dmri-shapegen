@@ -99,7 +99,7 @@ function out = genDirUFA(Niso, Nlin, b_all, filename, platform)
         fprintf( fid, '[directions=%d]\n\n\n', Ntotal );
         fprintf( fid, 'coordinatesystem = xyz\n\n' );
         fprintf( fid, 'normalisation = none\n\n\n' );
-        for n=1:length(dirs)
+        for n=1:size(dirs,1)
             fprintf( fid, 'Vector[%d]=(%.5f,%.5f,%.5f,%d,%d)\n', n-1, dirs(n,1), dirs(n,2), dirs(n,3), dirs(n,4), dirs(n,5) );
         end
         fclose(fid);
@@ -120,7 +120,7 @@ function out = genDirUFA(Niso, Nlin, b_all, filename, platform)
         fprintf(fid, '[directions=%d]\n', Ntotal);
         fprintf(fid, 'CoordinateSystem = xyz\n');
         fprintf(fid, 'Normalisation = unity\n');
-        for n=1:length(dirs)
+        for n=1:size(dirs,1)
             fprintf( fid, ['Vector[%d] = ( %.5f, %.5f, %.5f )\n'], n-1, dirs(n,1), dirs(n,2), dirs(n,3) );
         end
         fclose(fid);
