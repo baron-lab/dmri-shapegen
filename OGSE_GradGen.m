@@ -82,6 +82,7 @@ function out = OGSE_GradGen(freq, Nper, params)
       end
       quarterPeriod1 = [ramp1;ones(subLength-3*ramptime/2,1);ramp2];
       quarterPeriod2 = quarterPeriod1;
+      quarterPeriodNR = ones(subLength-3*ramptime/2,1);
       halfPeriod = [ramp1;ones(2*subLength-2*ramptime,1);ramp2];
       fullLobe = [ramp1;ones(6*subLength-2*ramptime,1);ramp2]; % Only used when f=0
       halfLobe = [ramp1;ones(3*subLength-2*ramptime,1);ramp2];
