@@ -14,6 +14,7 @@ function out = OGSE_GradGen(freq, Nper, params)
 %   tsep = time for 180 pulse (ms)
 %   shape = gradient shape. One of {'trap' (default),'box','cos'}
 %   ttotal = total time available for diff grads (both sides of 180 added together). Only used for f=0 (otherwise its defined by Np and f) (ms)
+%   OGSEtype = toggle for Low frequency dual loop method
 %   refGrad = [gradAmp [mT/m], gradFlatTopDur [ms], rampDur [ms]]. e.g., in bruker
 %       diffWaveform sequence, look at RefSliceGrad, RefPul.Length,
 %       riseTime on single parameter tab.
