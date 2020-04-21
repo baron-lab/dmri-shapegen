@@ -14,6 +14,7 @@ function out = OGSE_GradGen(freq, Nper, params)
 %   tsep = time for 180 pulse (ms)
 %   shape = gradient shape. One of {'trap' (default),'box','cos'}
 %   ttotal = total time available for diff grads (both sides of 180 added together). Only used for f=0 (otherwise its defined by Np and f) (ms)
+%   OGSEtype = toggle 1 for low frequency dual loop method, 0 for nomral OGSE (default); currently requires niso = 0;
 %   refGrad = [gradAmp [mT/m], gradFlatTopDur [ms], rampDur [ms]]. e.g., in bruker
 %       diffWaveform sequence, look at RefSliceGrad, RefPul.Length,
 %       riseTime on single parameter tab.
@@ -155,7 +156,10 @@ function out = OGSE_GradGen(freq, Nper, params)
       Gfact = sqrt(sum(cumsum(Giso(:,1)).^2)/sum(cumsum(Gbase(:,1)).^2));
       Gbase = Gfact*Gbase;
     end
-  else
+  elseif params.OGSEtype == 1 % dual loop low freq method
+    [Gbase, GhalfLin] = dualLoop(ramp1, ramp2, quarterPeriod1, Nsep);
+    numhalflin = length(GhalfLin);
+  else % Normal OGSE
     NperLin = Nper + (params.niso>0); % There's room for an extra period if iso is used
     [Gbase, GhalfLin] = genCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,NperLin);
     numhalflin = length(GhalfLin);
@@ -474,6 +478,17 @@ function [G, Ghalf] = genCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np)
   G = [G;zeros(Nsep,1);G];
 end
 
+function [G, Ghalf] = dualLoop(rampu, rampd, quarter, tsep)
+% KB [04-17-20] Function for generating the dual loop OGSE 
+tramp = length(rampu);
+T = length(quarter)-2*length(rampu);
+Dur = (1/2)*(2*T - tsep -tramp + sqrt(8*T^2 + tsep^2 + 24*T*tramp + 2*tsep*tramp + 17*tramp^2));
+
+LastPeriod = [-rampu; -ones(round(Dur), 1); -rampd];
+Ghalf = [quarter; LastPeriod];
+G = [Ghalf; zeros(tsep,1); -flip(Ghalf)];
+end
+
 function b = calcb(G,dt)
   gam = 2*pi*42.576e6;
   k = gam*cumsum(G)*dt;
@@ -604,5 +619,8 @@ function params = setDefaults(params)
   end
   if ~isfield(params,'quiet')
       params.quiet = false;
+  end
+  if (~isfield(params,'OGSEtype')) || isempty(params.OGSEtype)
+    params.OGSEtype = 0; % Default to normal OGSE 
   end
 end
