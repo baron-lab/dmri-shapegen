@@ -486,7 +486,7 @@ Dur = (1/2)*(2*T - tsep -tramp + sqrt(8*T^2 + tsep^2 + 24*T*tramp + 2*tsep*tramp
 
 LastPeriod = [-rampu; -ones(round(Dur), 1); -rampd];
 Ghalf{1} = [quarter; LastPeriod];
-Ghalf{2} = -flip(Ghalf{1});
+Ghalf{2} = flip(Ghalf{1});
 G = [Ghalf{1}; zeros(tsep,1); Ghalf{2}];
 end
 
