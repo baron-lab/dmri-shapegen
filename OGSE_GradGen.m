@@ -485,8 +485,9 @@ T = length(quarter)-2*length(rampu);
 Dur = (1/2)*(2*T - tsep -tramp + sqrt(8*T^2 + tsep^2 + 24*T*tramp + 2*tsep*tramp + 17*tramp^2));
 
 LastPeriod = [-rampu; -ones(round(Dur), 1); -rampd];
-Ghalf = [quarter; LastPeriod];
-G = [Ghalf; zeros(tsep,1); -flip(Ghalf)];
+Ghalf{1} = [quarter; LastPeriod];
+Ghalf{2} = -flip(Ghalf{1});
+G = [Ghalf{1}; zeros(tsep,1); Ghalf{2}];
 end
 
 function b = calcb(G,dt)
