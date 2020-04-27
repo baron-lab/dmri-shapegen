@@ -158,7 +158,7 @@ function out = OGSE_GradGen(freq, Nper, params)
     end
   elseif params.OGSEtype == 1 % dual loop low freq method
     [Gbase, GhalfLin] = dualLoop(ramp1, ramp2, quarterPeriod1, Nsep);
-    numhalflin = length(GhalfLin);
+    numhalflin = length(GhalfLin{1});
   else % Normal OGSE
     NperLin = Nper + (params.niso>0); % There's room for an extra period if iso is used
     [Gbase, GhalfLin] = genCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,NperLin);
