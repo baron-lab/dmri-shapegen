@@ -54,6 +54,15 @@ function out = OGSE_GradGen(freq, Nper, params)
   GhalfIso = [];
   GhalfDDE = [];
   GhalfLin = [];
+  
+  % Compensate for the frequency loss when using dual loop OGSE
+  if params.OGSEtype == 1
+      % relevant only for the frequency range (0-80 Hz)
+      if freq > 80 
+          warning('Consider changing OGSE schemes for frequencies above 80 Hz')
+      end
+      freq = (sqrt(-4*(-9.257e-4)*(-0.2417) + 4*(-9.257e-4)*freq + 0.8214^2) - 0.8214) / (2*(-9.257e-4));
+  end 
 
   % Define basic shapes
   if freq>0
