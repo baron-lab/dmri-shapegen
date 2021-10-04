@@ -15,9 +15,9 @@ function dirs = genDirOGSE(Navepgse, Naveogse, Nb0, freq, filename, ndir, platfo
     % Check for incompatibilities
     if (platform == 1) && Navepgse>0 && Naveogse>0
         warning('For bruker, can not specify different numbers of directions for pgse and ogse. Using case with max averages.')        
+        Navepgse = max([Navepgse, Naveogse]);
+        Naveogse = 0;
     end
-    Navepgse = max([Navepgse, Naveogse]);
-    Naveogse = 0;
 
     Nogse = ndir*Naveogse;
     Npgse = ndir*Navepgse;

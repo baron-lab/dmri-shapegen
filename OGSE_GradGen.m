@@ -224,7 +224,7 @@ function out = OGSE_GradGen(freq, Nper, params)
     k = gam*cumsum(G{n},1)*dt;
     % Conc grad terms
     out.conc{n} = -G{n}(1:numhalf(n),:)'*G{n}(1:numhalf(n),:) + G{n}(numhalf(n)+1:end,:)'*G{n}(numhalf(n)+1:end,:);
-    if (any(abs(out.conc{n}(:))>0) && ~params.quiet)
+    if (any(abs(out.conc{n}(:))>1e-10) && ~params.quiet)
         warning('Waveform has non-zero concomitant terms for array %d',n);
         disp(out.conc{n})
         if (0)
