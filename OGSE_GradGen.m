@@ -40,7 +40,7 @@ function out = OGSE_GradGen(freq, Nper, params)
   if strcmp(params.isotypef, 'FAMEDcos') && mod(Nper,2)
     warning('FAMEDcos is only isotropic with an even number of periods.')
   end
-
+  
   % Set values based on scheme (or lack thereof)
   params = setScheme(params);
   
@@ -54,16 +54,19 @@ function out = OGSE_GradGen(freq, Nper, params)
   GhalfIso = [];
   GhalfDDE = [];
   GhalfLin = [];
-
+  
   % Define basic shapes
   if freq>0
     if freq<10
       warning('Very small requested frequency will lead to massive TE')
     end
+    if (freq > 80) && (params.OGSEtype == 1) 
+      warning('Dual loop diffusion scheme not recommended for frequencies above 80 Hz')
+    end
     subLength = round(1/(4*freq)/dt);
   else
-    % Make is so "halfPeriod" creates a lobe 1/6th allowed duration
-    subLength = round(params.ttotal/(1000*12*dt));
+     % Make is so "halfPeriod" creates a lobe 1/6th allowed duration
+     subLength = round(params.ttotal/(1000*12*dt));
   end
   switch params.shape
     case 'box'
@@ -157,8 +160,8 @@ function out = OGSE_GradGen(freq, Nper, params)
       Gbase = Gfact*Gbase;
     end
   elseif params.OGSEtype == 1 % dual loop low freq method
-    [Gbase, GhalfLin] = dualLoop(ramp1, ramp2, quarterPeriod1, Nsep);
-    numhalflin = length(GhalfLin);
+    [Gbase, GhalfLin] = dualLoop(ramp1, ramp2, Nsep, freq, dt);
+    numhalflin = length(GhalfLin{1});
   else % Normal OGSE
     NperLin = Nper + (params.niso>0); % There's room for an extra period if iso is used
     [Gbase, GhalfLin] = genCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,NperLin);
@@ -478,15 +481,16 @@ function [G, Ghalf] = genCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np)
   G = [G;zeros(Nsep,1);G];
 end
 
-function [G, Ghalf] = dualLoop(rampu, rampd, quarter, tsep)
-% KB [04-17-20] Function for generating the dual loop OGSE 
+function [G, Ghalf] = dualLoop(rampu, rampd, tsep, freq, dt)
+% KB - function for generating the dual loop OGSE 
 tramp = length(rampu);
-T = length(quarter)-2*length(rampu);
-Dur = (1/2)*(2*T - tsep -tramp + sqrt(8*T^2 + tsep^2 + 24*T*tramp + 2*tsep*tramp + 17*tramp^2));
-
-LastPeriod = [-rampu; -ones(round(Dur), 1); -rampd];
-Ghalf = [quarter; LastPeriod];
-G = [Ghalf; zeros(tsep,1); -flip(Ghalf)];
+T = ((1/freq)*(1/dt) - tsep + 2*length(rampu))/2;
+Dur = (1/2)*(-2*T - tsep - 7*tramp + sqrt(8*T^2 + 8*T*tsep + tsep^2 + 32*T*tramp + 14*tsep*tramp + 33*tramp^2));
+halfPeriod = [-rampu; -ones(round(T), 1); -rampd];
+firstPeriod = [rampu; ones(round(Dur), 1); rampd];
+Ghalf{1} = [firstPeriod; halfPeriod];
+Ghalf{2} = flip(Ghalf{1});
+G = [Ghalf{1}; zeros(tsep,1); Ghalf{2}];
 end
 
 function b = calcb(G,dt)
