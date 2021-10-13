@@ -133,6 +133,20 @@ end
 function dirs = gendirs(ndir,bval)
     % NB: all directions schemes are normalized due to b-value scaling assumptions.
     switch ndir
+    case 10
+        % optimal 6 dir for generating high b, plus scaled tetrahedral
+        % some are made negative to distribute the directions more evenly
+        % accross a sphere, which is supposed to help for FSL EDDY
+        dirs = [-sqrt(2/3)*[1 1 1];
+        [1, 1, 0];
+        -sqrt(2/3)*[1 1 -1];
+        -[1, -1, 0];
+        [1, 0, 1];
+        sqrt(2/3)*[1 -1 1];
+        -[0, 1, 1];
+        sqrt(2/3)*[-1 1 1];
+        [1, 0, -1];
+        [0, 1, -1]];
     case 9
         % see  https://doi.org/10.1002/mrm.26055
         c1 = 1/sqrt(2);

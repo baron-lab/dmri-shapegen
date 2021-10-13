@@ -134,16 +134,18 @@ function dirs = gendirs(ndir)
         0, 1, -1];
     case 10
         % optimal 6 dir for generating high b, plus scaled tetrahedral
-        dirs = [sqrt(2/3)*[1 1 1];
-        1, 1, 0;
-        sqrt(2/3)*[1 1 -1];
-        1, -1, 0;
-        1, 0, 1;
+        % some are made negative to distribute the directions more evenly
+        % accross a sphere, which is supposed to help for FSL EDDY
+        dirs = [-sqrt(2/3)*[1 1 1];
+        [1, 1, 0];
+        -sqrt(2/3)*[1 1 -1];
+        -[1, -1, 0];
+        [1, 0, 1];
         sqrt(2/3)*[1 -1 1];
-        1, 0, -1;
+        -[0, 1, 1];
         sqrt(2/3)*[-1 1 1];
-        0, 1, 1;
-        0, 1, -1];
+        [1, 0, -1];
+        [0, 1, -1]];
     otherwise
         error('unknown number of directions')
     end

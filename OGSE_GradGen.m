@@ -33,7 +33,7 @@ function out = OGSE_GradGen(freq, Nper, params)
   params = setDefaults(params);
 
   % Error checking
-  if (Nper < 2) && (freq > 0)
+  if (Nper < 2) && (freq > 0) && ~params.OGSEtype
     Nper = 2;
     error('Nper must be an integer 2 or larger.')
   end

@@ -30,10 +30,6 @@ else
     if nargin<4
       dvec = [0 0 1];
     end
-    if nargin<5
-      % Use XMR gradient as limiter
-      risetimelim = 185; % microseconds
-    end
     subfunc(filename,G,dt,dvec);
 end
 
