@@ -1,9 +1,12 @@
-function out = genDirUFA(Niso, Nlin, b_all, filename, platform)
+function out = genDirUFA(Niso, Nlin, b_all, filename, platform, sortType)
 
     if ismac
         setenv('PATH', [getenv('PATH') ':~/mrtrix3/bin']);
     end
 
+    if nargin<6
+        sortType = 1;
+    end
     if nargin<5
         % 0: siemens
         % 1: bruker
@@ -14,61 +17,31 @@ function out = genDirUFA(Niso, Nlin, b_all, filename, platform)
     end
 
     % Check for incompatibilities
-    if (platform == 1) && any(Niso)
+    if (platform == 1) && (any(Niso) && any(Niso~=Nlin))
         warning('For bruker, can not specify different numbers of directions for linear and iso. Ignoring iso directions.')
-        Niso = zeros(size(Niso));
+    end
+    if platform == 1
+        Niso = zeros(size(Nlin));
     end
 
     Ntotal = sum(Niso) + sum(Nlin);
-    out = zeros(Ntotal,2);
-    dirs = zeros(Ntotal,5);
-    isFilled = false(Ntotal,1);
     Nshells = length(b_all);
     bmax = max(b_all);
     Niso = Niso(:);
     Nlin = Nlin(:);
     b_all = b_all(:);
 
-    % Append all of iso and linear together
-    [b_comb, indsort] = sort(b_all,'descend');
-    b_comb = [b_comb(:); b_comb(:)];
-    N_comb = [Niso(indsort); Nlin(indsort)];
-    % Alternate been max and min b-values to distribute grad heating
-    inds = upsample(1:Nshells,2,0) + upsample(2*Nshells:-1:Nshells+1,2,1); 
-    for nSh = 1:2*Nshells
-        currInd = inds(nSh);
-        if N_comb(currInd) > 0
-            if currInd > Nshells
-                % linear encoding
-                val = gendirs(N_comb(currInd),b_comb(currInd));
-                typeFlag = 2;
-            else
-                % isotropic encoding
-                val = repmat([1 0 0], [N_comb(currInd) 1]);
-                typeFlag = 1;
+    % Alternative between high and low b to distribute heating
+    switch sortType
+        case 1
+            if platform == 1
+                warning('sort1 not recommended for bruker - set sortType = 2 for new studies')
             end
-            val = val*sqrt(b_comb(currInd)/bmax);
-            dn = Ntotal/N_comb(currInd);
-            for n = 1:N_comb(currInd)
-                % Find empty spot nearby
-                m0 = round(1+dn*(n-1));
-                m=m0;
-                mshift = 1;
-                while (m>size(out,1)) || (m<1) || isFilled(m)
-                    if (m+mshift > 0) && (m+mshift <= size(out,1))
-                        m=m0+mshift;
-                    end
-                    if mshift>0
-                        mshift = mshift+1;
-                    end
-                    mshift = -mshift;
-                end
-                % Fill in dirs
-                dirs(m,:) = [val(n,:) typeFlag 0];
-                out(m,:) = [b_comb(currInd), typeFlag];
-                isFilled(m) = true;
-            end
-        end
+            [dirs, out] = sort1(b_all,Niso,Nlin);
+        case 2
+            [dirs, out] = sort2(b_all,Niso,Nlin);
+        otherwise
+            error('unknown sorttype')
     end
   
     % Clean up left-over tmp files from gendirs
@@ -185,7 +158,7 @@ function dirs = gendirs(ndir,bval)
     case 2
         % should only be done if b=0
         if bval>10
-            error('Use more than 2 directions for b>0')
+            warning('Use more than 2 directions for b>0')
         end
         dirs = [1 0 0;
             -1 0 0];
@@ -205,5 +178,119 @@ function dirs = gendirs(ndir,bval)
         dirs = fscanf(f,'%f');
         fclose(f);
         dirs = reshape(dirs, 3, [])';
+    end
+end
+
+function [dirs,out] = sort1(b_all,Niso,Nlin)
+    Nshells = length(b_all);
+    Ntotal = sum(Niso) + sum(Nlin);
+    out = zeros(Ntotal,2);
+    dirs = zeros(Ntotal,5);
+    isFilled = false(Ntotal,1);
+    % Append all of iso and linear together
+    [b_comb, indsort] = sort(b_all,'descend');
+    b_comb = [b_comb(:); b_comb(:)];
+    N_comb = [Niso(indsort); Nlin(indsort)];
+    % Alternate been max and min b-values to distribute grad heating
+    inds = upsample(1:Nshells,2,0) + upsample(2*Nshells:-1:Nshells+1,2,1); 
+    for nSh = 1:2*Nshells
+        currInd = inds(nSh);
+        if N_comb(currInd) > 0
+            if currInd > Nshells
+                % linear encoding
+                val = gendirs(N_comb(currInd),b_comb(currInd));
+                typeFlag = 2;
+            else
+                % isotropic encoding
+                val = repmat([1 0 0], [N_comb(currInd) 1]);
+                typeFlag = 1;
+            end
+            val = val*sqrt(b_comb(currInd)/max(b_all(:)));
+            dn = Ntotal/N_comb(currInd);
+            for n = 1:N_comb(currInd)
+                % Find empty spot nearby
+                m0 = round(1+dn*(n-1));
+                m=m0;
+                mshift = 1;
+                while (m>size(out,1)) || (m<1) || isFilled(m)
+                    if (m+mshift > 0) && (m+mshift <= size(out,1))
+                        m=m0+mshift;
+                    end
+                    if mshift>0
+                        mshift = mshift+1;
+                    end
+                    mshift = -mshift;
+                end
+                % Fill in dirs
+                dirs(m,:) = [val(n,:) typeFlag 0];
+                out(m,:) = [b_comb(currInd), typeFlag];
+                isFilled(m) = true;
+            end
+        end
+    end
+end
+
+function [dirs,out] = sort2(b_all,Niso,Nlin)
+    % Here we distribute directions starting with the highest b-value and
+    % working down. Alternate between iso and lin
+    Nshells = length(b_all);
+    Ntotal = sum(Niso) + sum(Nlin);
+    out = zeros(Ntotal,2);
+    dirs = zeros(Ntotal,5);
+    isFilled = false(Ntotal,1);
+    % Append all of iso and linear together
+    [b_comb, indsort] = sort(b_all,'descend');
+    Niso_c = Niso(indsort);
+    Nlin_c = Nlin(indsort);
+    % Go with decreasing b-values to distribute heating. However, start
+    % with b0.
+    inds = [Nshells, 1:Nshells-1]; 
+    for nSh = 1:Nshells
+        currInd = inds(nSh);
+        for nshape=1:2
+            if nshape==1
+                N_comb = Niso_c;
+            else
+                N_comb = Nlin_c;
+            end
+            if N_comb(currInd) > 0
+                if nshape==1
+                    % isotropic encoding
+                    val = repmat([1 0 0], [N_comb(currInd) 1]);
+                    typeFlag = 1;
+                else
+                    % linear encoding
+                    val = gendirs(N_comb(currInd),b_comb(currInd));
+                    typeFlag = 2;
+                end
+                val = val*sqrt(b_comb(currInd)/max(b_all(:)));
+                dn = Ntotal/N_comb(currInd);
+                for n = 1:N_comb(currInd)
+                    % Find empty spot nearby
+                    m0 = round(find(~isFilled,1) + dn*(n-1)); % should be first non-filled entry?
+                    m=m0;
+                    mshift = 1;
+                    nrep = 0;
+                    while (m>size(out,1)) || (m<1) || isFilled(m)
+                        if (m0+mshift > 0) && (m0+mshift <= size(out,1))
+                            m=m0+mshift;
+                        end
+                        if mshift>0
+                            mshift = mshift+1;
+                        end
+                        mshift = -mshift;
+                        %fprintf('%d..',m);
+                        nrep = nrep+1;
+                        if nrep>3*length(isFilled)
+                            error('Too many iterations')
+                        end
+                    end
+                    % Fill in dirs
+                    dirs(m,:) = [val(n,:) typeFlag 0];
+                    out(m,:) = [b_comb(currInd), typeFlag];
+                    isFilled(m) = true;
+                end
+            end
+        end
     end
 end
