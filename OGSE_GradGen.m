@@ -478,7 +478,7 @@ function [G, Ghalf] = genCos(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Np)
   end
   G = [G;s*quarterPeriod2];
   Ghalf = G;
-  G = [G;zeros(Nsep,1);G];
+  G = [-G;zeros(Nsep,1);G];
 end
 
 function [G, Ghalf] = dualLoop(rampu, rampd, tsep, freq, dt)
@@ -490,7 +490,7 @@ halfPeriod = [-rampu; -ones(round(T), 1); -rampd];
 firstPeriod = [rampu; ones(round(Dur), 1); rampd];
 Ghalf{1} = [firstPeriod; halfPeriod];
 Ghalf{2} = flip(Ghalf{1});
-G = [Ghalf{1}; zeros(tsep,1); Ghalf{2}];
+G = [-Ghalf{1}; zeros(tsep,1); Ghalf{2}];
 end
 
 function b = calcb(G,dt)
