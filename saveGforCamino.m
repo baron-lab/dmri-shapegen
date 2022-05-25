@@ -12,14 +12,14 @@ fprintf( fid, 'VERSION: GRADIENT_WAVEFORM\n');
 % Add all gradients
 if iscell(G)
   % Add line for b0
-  fprintf( fid, '1 %f 0.0 0.0 0.0\n', size(G{1},1)*dt);
+  fprintf( fid, '1 %.8f 0.0 0.0 0.0\n', size(G{1},1)*round(dt*1E8)/1E8);
   % Add all others
   for n=1:length(G)
     addline(fid,G{n},dt);
   end
 else
   % Add line for b0
-  fprintf( fid, '1 %f 0.0 0.0 0.0\n', size(G,1)*dt);
+  fprintf( fid, '1 %.8f 0.0 0.0 0.0\n', size(G,1)*round(dt*1E8)/1E8);
   % Add all others
   addline(fid,G,dt);
 end
@@ -37,7 +37,7 @@ function addline(fid,G,dt)
       error('Gradients must be in either Nx3 or 3xN matrix')
     end
   end
-  fprintf( fid, '%d %f ', size(G,2), dt);
+  fprintf( fid, '%d %.8f ', size(G,2), dt);
   fprintf( fid, '%f %f %f ', G);
   fprintf(fid, '\n');
 end
