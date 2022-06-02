@@ -125,13 +125,24 @@ function dirs = gendirs(ndir)
         1, -1, 1;
         1, 1, -1];
     case 6
-        % optimal 6 dir for generating high b
-        dirs = [1, 1, 0;
-        1, -1, 0;
-        1, 0, 1;
-        1, 0, -1;
-        0, 1, 1;
-        0, 1, -1];
+        % % optimal 6 dir for generating high b
+        % dirs = [1, 1, 0;
+        % 1, -1, 0;
+        % 1, 0, 1;
+        % 1, 0, -1;
+        % 0, 1, 1;
+        % 0, 1, -1];
+        % icosahedral. see  https://doi.org/10.1002/mrm.27959
+        % See also: ISMRM 2022 abstract 0514. Can be used for rapid ufa with actual MK computation
+        c1 = sqrt((5-sqrt(5))/10);
+        c2 = sqrt((5+sqrt(5))/10);
+        dirs = [0, c1, c2;
+        0, c1, -c2;
+        c1, c2, 0;
+        c1, -c2, 0;
+        c2, 0, c1;
+        -c2, 0 , c1];
+        dirs = dirs/max(abs(dirs(:)));
     case 10
         % optimal 6 dir for generating high b, plus scaled tetrahedral
         % some are made negative to distribute the directions more evenly

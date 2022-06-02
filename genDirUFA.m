@@ -1,13 +1,24 @@
-function out = genDirUFA(Niso, Nlin, b_all, filename, platform, sortType)
+function [out, dirs] = genDirUFA(Niso, Nlin, b_all, filename, platform, sortType, doNormalize)
 
     if ismac
         setenv('PATH', [getenv('PATH') ':~/mrtrix3/bin']);
     end
 
-    if nargin<6
+    % Constant for the maximum number of types of waveforms on the siemens
+    % system. Currently:
+    %   type==0: OGSE
+    %   type==1: isotropic encoding
+    %   type==2: PGSE
+    maxTypeInd = 2;
+    
+    if nargin<7 
+        % Whether to make all directions have max norm of 1
+        doNormalize = 0;
+    end
+    if nargin<6 || isempty(sortType)
         sortType = 1;
     end
-    if nargin<5
+    if nargin<5 || isempty(platform)
         % 0: siemens
         % 1: bruker
         platform = 0;
@@ -42,6 +53,19 @@ function out = genDirUFA(Niso, Nlin, b_all, filename, platform, sortType)
             [dirs, out] = sort2(b_all,Niso,Nlin);
         otherwise
             error('unknown sorttype')
+    end
+
+    % Scale so that max grad is 1 on any channel (allows for efficient schemes like 4 or 6 dirs)
+    % Treat each type differently, since b is scaled for each type
+    % separately on siemens
+    if ~doNormalize
+        for type_n = 0:maxTypeInd
+            tinds = dirs(:,4) == type_n;
+            if any(tinds)
+                dirs_a = dirs(tinds,1:3);
+                dirs(tinds,1:3) = dirs(tinds,1:3)/max(abs(dirs_a(:)));
+            end
+        end
     end
   
     % Clean up left-over tmp files from gendirs
@@ -134,6 +158,7 @@ function dirs = gendirs(ndir,bval)
         c1, -c1, 0];
     case 6
         % icosahedral. see  https://doi.org/10.1002/mrm.27959
+        % See also: ISMRM 2022 abstract 0514. Can be used for rapid ufa with actual MK computation
         c1 = sqrt((5-sqrt(5))/10);
         c2 = sqrt((5+sqrt(5))/10);
         dirs = [0, c1, c2;
@@ -179,6 +204,7 @@ function dirs = gendirs(ndir,bval)
         fclose(f);
         dirs = reshape(dirs, 3, [])';
     end
+    dirs = dirs/max(sqrt(sum(dirs.^2,2)));
 end
 
 function [dirs,out] = sort1(b_all,Niso,Nlin)
