@@ -211,10 +211,17 @@ function dirs = gendirs(ndir,bval)
             'file will be identified in below dirgen error message if this is the case.\n'])
             error(output)
         end
+        dirs = zeros(ndir,3);
+        nline=1;
         f = fopen('tmp.txt','r');
-        dirs = fscanf(f,'%f');
+        while ~feof(f)
+            tline = fgetl(f);
+            if ~contains(tline,'#')
+                dirs(nline,:) = sscanf(tline,'%f');
+                nline = nline+1;
+            end
+        end
         fclose(f);
-        dirs = reshape(dirs, 3, [])';
     end
     dirs = dirs/max(sqrt(sum(dirs.^2,2)));
 end
