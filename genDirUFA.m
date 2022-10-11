@@ -19,8 +19,10 @@ function [out, dirs] = genDirUFA(Niso, Nlin, b_all, filename, platform, sortType
         sortType = 1;
     end
     if nargin<5 || isempty(platform)
-        % 0: siemens
-        % 1: bruker
+        % 0: siemens baron seq
+        % 1: bruker baron seq
+        % 2: siemens product seq
+        % 3: bruker product seq
         platform = 0;
     end
     if nargin<4 || isempty(filename)
@@ -31,7 +33,7 @@ function [out, dirs] = genDirUFA(Niso, Nlin, b_all, filename, platform, sortType
     if (platform == 1) && (any(Niso) && any(Niso~=Nlin))
         warning('For bruker, can not specify different numbers of directions for linear and iso. Ignoring iso directions.')
     end
-    if platform == 1
+    if platform == 1 || platform == 3
         Niso = zeros(size(Nlin));
     end
 
@@ -45,9 +47,7 @@ function [out, dirs] = genDirUFA(Niso, Nlin, b_all, filename, platform, sortType
     % Alternative between high and low b to distribute heating
     switch sortType
         case 1
-            if platform == 1
-                warning('sort1 not recommended for bruker - set sortType = 2 for new studies')
-            end
+            warning('sort1 not recommended for new studies - sortType = 2 is recommended')
             [dirs, out] = sort1(b_all,Niso,Nlin);
         case 2
             [dirs, out] = sort2(b_all,Niso,Nlin);
@@ -75,7 +75,7 @@ function [out, dirs] = genDirUFA(Niso, Nlin, b_all, filename, platform, sortType
     
     % Write out file
     switch platform
-    case 0
+    case {0,2}
         if length(filename)<4 || ~strcmp(filename(end-3:end), '.dvs')
             filename = [filename, '.dvs'];
         end
@@ -96,11 +96,17 @@ function [out, dirs] = genDirUFA(Niso, Nlin, b_all, filename, platform, sortType
         fprintf( fid, '[directions=%d]\n\n\n', Ntotal );
         fprintf( fid, 'coordinatesystem = xyz\n\n' );
         fprintf( fid, 'normalisation = none\n\n\n' );
-        for n=1:size(dirs,1)
-            fprintf( fid, 'Vector[%d]=(%.5f,%.5f,%.5f,%d,%d)\n', n-1, dirs(n,1), dirs(n,2), dirs(n,3), dirs(n,4), dirs(n,5) );
+        if case == 0
+            for n=1:size(dirs,1)
+                fprintf( fid, 'Vector[%d]=(%.5f,%.5f,%.5f,%d,%d)\n', n-1, dirs(n,1), dirs(n,2), dirs(n,3), dirs(n,4), dirs(n,5) );
+            end
+        else
+            for n=1:size(dirs,1)
+                fprintf( fid, 'Vector[%d]=(%.5f,%.5f,%.5f)\n', n-1, dirs(n,1), dirs(n,2), dirs(n,3) );
+            end
         end
         fclose(fid);
-    case 1
+    case {1,3}
         if length(filename)>3 && strcmp(filename(end-3:end), '.dat')
             filename = filename(1:end-4);
         end
@@ -117,8 +123,14 @@ function [out, dirs] = genDirUFA(Niso, Nlin, b_all, filename, platform, sortType
         fprintf(fid, '[directions=%d]\n', Ntotal);
         fprintf(fid, 'CoordinateSystem = xyz\n');
         fprintf(fid, 'Normalisation = unity\n');
-        for n=1:size(dirs,1)
-            fprintf( fid, ['Vector[%d] = ( %.5f, %.5f, %.5f )\n'], n-1, dirs(n,1), dirs(n,2), dirs(n,3) );
+        if case == 1
+            for n=1:size(dirs,1)
+                fprintf( fid, ['Vector[%d] = ( %.5f, %.5f, %.5f, %d )\n'], n-1, dirs(n,1), dirs(n,2), dirs(n,3), dirs(n,4) );
+            end
+        else
+            for n=1:size(dirs,1)
+                fprintf( fid, ['Vector[%d] = ( %.5f, %.5f, %.5f )\n'], n-1, dirs(n,1), dirs(n,2), dirs(n,3) );
+            end
         end
         fclose(fid);
     otherwise
