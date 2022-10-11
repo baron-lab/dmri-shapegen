@@ -74,8 +74,7 @@ function [out, dirs] = genDirUFA(Niso, Nlin, b_all, filename, platform, sortType
     end
     
     % Write out file
-    switch platform
-    case {0,2}
+    if platform == 0 || platform == 2
         if length(filename)<4 || ~strcmp(filename(end-3:end), '.dvs')
             filename = [filename, '.dvs'];
         end
@@ -106,7 +105,7 @@ function [out, dirs] = genDirUFA(Niso, Nlin, b_all, filename, platform, sortType
             end
         end
         fclose(fid);
-    case {1,3}
+    elseif platform == 1 || platform == 3
         if length(filename)>3 && strcmp(filename(end-3:end), '.dat')
             filename = filename(1:end-4);
         end
@@ -133,7 +132,7 @@ function [out, dirs] = genDirUFA(Niso, Nlin, b_all, filename, platform, sortType
             end
         end
         fclose(fid);
-    otherwise
+    else
         error('unknown platform')
     end
     
