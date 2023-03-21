@@ -577,7 +577,29 @@ function dirs = getDirs(ndir,scheme)
       -0.848	0.141	0.510;...
       -0.341	-0.788	-0.512];
   otherwise
-    warning('TODO: code arbitrary # directions using electrostatic repulsion.')
+    warning('TODO: code arbitrary # directions using electrostatic repulsion. Using mrtrix for now')
+    pathOrig = getenv('LD_LIBRARY_PATH');
+    setenv('LD_LIBRARY_PATH','')
+    cmd = sprintf('dirgen -cartesian -force %d tmp.txt', ndir);
+    [status, output] = system(cmd);
+    if status
+        fprintf(['mrtrix dirgen failed. Could be due to it trying to use a matlab version of a shared library. ',...
+        'To fix, make an exclude directory where offending file lives and move it into it. The offending '....
+        'file will be identified in below dirgen error message if this is the case.\n'])
+        error(output)
+    end
+    dirs = zeros(ndir,3);
+    nline=1;
+    f = fopen('tmp.txt','r');
+    while ~feof(f)
+        tline = fgetl(f);
+        if ~contains(tline,'#')
+            dirs(nline,:) = sscanf(tline,'%f');
+            nline = nline+1;
+        end
+    end
+    fclose(f);
+    setenv('LD_LIBRARY_PATH', pathOrig);
   end
 end
 
