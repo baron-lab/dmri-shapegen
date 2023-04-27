@@ -1,18 +1,35 @@
-function out = OGSE_GradGen(freq, Nper, params)
-% [out] = OGSE_GradGen(freq,Nper,params)
+function out = genDiffGradWaveforms(params)
+% [out] = OGSE_GradGen(params)
 %
 %  out = struct with all outputs
 %
-%  freq: OGSE frequency (Hz)
-%  Nper: total number of periods over both sides of 180
 %  params: struct with fields (leave empty to populate with defaults):
+%   bval = target b-value (s/mm^2) 
+%   brank = target rank of b-tensor. e.g., use 3 for spherical tensor 
+%           encoding (STE), or 1 for standard linear tensor encoding (LTE).
+%           Must be one of {1,2,3}
+%   freq = OGSE frequency (Hz)
+%   dirFact = scaling factor of net grad based on dir scheme. e.g., a 4
+%             direction tetrahedral scheme has a factor of sqrt(3), and a 6
+%             direction efficient scheme has a factor of sqrt(2).
+%   tsep = time between two diff grad waveforms, for 180 pulse (ms)
+%   Gmax = max single channel grad (mT/m)
+%   Smax = max net slew (T/m/s)
+
+% TODO:
+%   - output should have the two separate waveforms with tsep removed and
+%   180 NOT accounted for (for saving for bruker), as well as full array
+%   with tsep and 180 accounted for (for simulations)
+
+% OLD
+%   Nper = total number of periods over both sides of 180
 %   niso = number of isotropic weighted scans
 %   ndir = number of linear direction scans (distributed on sphere)
 %   ndde = number of 2D encoded DDE directions (direction is normal to the 2 dims of encoding)
 %   Gmax = max grad (mT/m)
 %   Smax = max slew (T/m/s)
 %   tsep = time for 180 pulse (ms)
-%   shape = gradient shape. One of {'trap' (default),'box','cos'}
+%   shape = gradient shape for OGSE. One of {'trap' (default),'box','cos'}
 %   ttotal = total time available for diff grads (both sides of 180 added together). Only used for f=0 (otherwise its defined by Np and f) (ms)
 %   OGSEtype = toggle 1 for low frequency dual loop method, 0 for nomral OGSE (default); currently requires niso = 0;
 %   refGrad = [gradAmp [mT/m], gradFlatTopDur [ms], rampDur [ms]]. e.g., in bruker
@@ -21,26 +38,26 @@ function out = OGSE_GradGen(freq, Nper, params)
 %       ONLY used for isotropic encoding
 
   % Set any missing inputs
-  if nargin < 3
+  if nargin < 1
     params = [];
-  end
-  if (nargin < 2) || isempty(Nper)
-    Nper = 2;
-  end
-  if (nargin < 1) || isempty(freq)
-    freq = 0;
   end
   params = setDefaults(params);
 
   % Error checking
-  if (Nper < 2) && (freq > 0) && ~params.OGSEtype
-    Nper = 2;
-    error('Nper must be an integer 2 or larger.')
-  end
-  if strcmp(params.isotypef, 'FAMEDcos') && mod(Nper,2)
-    warning('FAMEDcos is only isotropic with an even number of periods.')
+  if (params.freq > 0) && (params.brank > 2)
+    error('params.freq > 0 and params.brank > 2 are not compatible.')
   end
   
+  % Determine risetime [ms]
+  rtime = Gmax*dirFact/Smax;
+  if params.brank > 1
+      % There may be some simultaneous ramping for brank > 1, so reduce max
+      % single channel slew.
+      rtime = rtime*sqrt(2);
+  end
+
+
+
   % Set values based on scheme (or lack thereof)
   params = setScheme(params);
   
@@ -616,6 +633,15 @@ function trap = makeTrap(ntotal,params)
 end
 
 function params = setDefaults(params)
+  if (~isfield(params,'freq')) || isempty(params.freq)
+    params.freq = 0;
+  end
+  if (~isfield(params,'nper')) || isempty(params.nper)
+    params.nper = 2;
+  end
+  if (~isfield(params,'niso')) || isempty(params.niso)
+    params.niso = 1;
+  end
   if (~isfield(params,'niso')) || isempty(params.niso)
     params.niso = 1;
   end
