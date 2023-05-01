@@ -32,13 +32,18 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
 %       diffWaveform sequence, look at RefSliceGrad, RefPul.Length,
 %       riseTime on single parameter tab.
 %       ONLY used for STE encoding
+%   freqSearchMode: To achieve desired b-value for OGSE/FTB, when b-value is too low for single period, the algorithm will:
+%       0: reduce frequency (default)
+%       1: add periods
+
 
   % Set any missing inputs
   if nargin < 6
     params = [];
   end
   params = setDefaults(params);
-  out.fcnInput = {gtime,bval,brank,freq,dirFact,params};
+  out.fcnInput = {gtime,bval,brank,freq,dirFact};
+  out.params = params;
 
   % Error checking
   if (freq > 0) && (brank > 2)
@@ -84,15 +89,26 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
   gtimeMaxSet = 100; 
   gtimeMin = gtime;
   nit = 0;
+  tryAddExtraPeriods = 0;
+  if gtimeIn
+      tryAddExtraPeriods = 1;
+  end
   while abs(bvalOut - bval) > 0.001
       % Generate waveform shape
       if brank < 1.5
           % Linear tensor encoding (LTE)
           if freq > 0
-              if params.OGSEtype > 0.5
-                  [G, Ghalves] = genFTB(Nramp, Nsep, freq, dt, Nextra);
-              else
-                  [G, Ghalves] = genOGSE(Nramp, Nsep, freq, dt, Nextra);
+              for n=0:tryAddExtraPeriods
+                  if params.OGSEtype > 0.5
+                      [G, Ghalves] = genFTB(Nramp, Nsep, freq, dt, Nextra);
+                  else
+                      [G, Ghalves] = genOGSE(Nramp, Nsep, freq, dt, Nextra);
+                  end
+                  if n==0 && tryAddExtraPeriods
+                      % Fill up requested time with extra periods if we can
+                      Nextra = max(floor((gtime - size(Ghalves{1},1)*dt)/1000*freq), 0);
+                      tryAddExtraPeriods = 0;
+                  end
               end
           else
               Ghalves{1} = makeTrap(ceil(gtime/dt),Nramp);
@@ -123,7 +139,16 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
       if freq > 0
           if bvalOut < bval
               % Need extra periods
-              Nextra = Nextra + 1;
+              if params.freqSearchMode == 1
+                warning('Extra OGSE/FTB periods needed to reach desired b.')
+                Nextra = Nextra + 1;
+              else
+                  freq = freq-1;
+                  warning('Decreasing freq to achieve target b-value: new is %.1f Hz', freq)
+                  if freq < 1
+                      error('Requested b-value too large')
+                  end
+              end
           else
               % Can simply scale gradients down
               Gscl = sqrt(bval/bvalOut)*Gscl;
@@ -376,6 +401,12 @@ function [G, Ghalf] = genIsoF0_spectIso(nHalf,Nsep,Nramp)
 end
 
 function params = setDefaults(params)
+  if (~isfield(params,'freqSearchMode')) || isempty(params.freqSearchMode)
+    % To achieve desired b-value for OGSE/FTB, when b-value is too low for single period, the algorithm will:
+    %   0: reduce frequency
+    %   1: add periods
+    params.freqSearchMode = 0;
+  end
   if (~isfield(params,'tsep')) || isempty(params.tsep)
     params.tsep = 8;
   end
@@ -432,18 +463,40 @@ function [G, Ghalves] = genFTB(Nramp, Nsep, freq, dt, Nextra)
 % KB - function for generating the frequency tuned bipolar (FTB) OGSE.
 % freq in Hz, dt in ms
 % Extra lobes can be added via Nextra
-    T = ((1000/freq)*(1/dt) - Nsep - 2*Nramp)/2; 
-    Dur = (1/2)*(-2*T - Nsep - 7*Nramp + sqrt(8*T^2 + 8*T*Nsep + Nsep^2 + 32*T*Nramp + 14*Nsep*Nramp + 33*Nramp^2));   
-    trap1 = makeTrap(round(Dur)+2*Nramp,Nramp);
-    trap2 = -makeTrap(round(T)+2*Nramp,Nramp);
-    if Nextra>0
-        error('TODO: multilobe FTB not yet coded')
-    else
-        trapE = [];
+    T = ((1000/freq)*(1/dt) - Nsep - 2*Nramp)/2; % Flat-top time for lobe by 180. Excludes ramps
+    Te = round((1000/freq)*(1/dt)/2) - 2*Nramp; % Flat-top time for each extra lobe. 
+    trapT = makeTrap(round(T)+2*Nramp,Nramp);
+    trapE1 = makeTrap(round(Te)+2*Nramp,Nramp);
+    trapE = [];
+    sgnV = -1;
+    for n=1:Nextra
+        trapE = cat(1,trapE,sgnV*trapE1);
+        sgnV = -sgnV;
     end
-    Ghalves{1} = [trap1; trapE; trap2];
-    Ghalves{2} = [trap2; trapE; trap1];
-    G = [-Ghalves{1}; zeros(Nsep,1); Ghalves{2}];
+    
+    % Find time for first lobe using binary search
+    DurMin = 0; % flat top time
+    DurMax = T;
+    Dur = (1/2)*(-2*T - Nsep - 7*Nramp + sqrt(8*T^2 + 8*T*Nsep + Nsep^2 + 32*T*Nramp + 14*Nsep*Nramp + 33*Nramp^2)); % Duration for FTB, which changes if Nextra>0
+    Dur = round(Dur);
+    nit = 0;
+    while DurMax - DurMin > 1
+        trap1 = makeTrap(round(Dur)+2*Nramp,Nramp);
+        Ghalves{1} = [trap1; trapE; sgnV*trapT];
+        Ghalves{2} = [sgnV*trapT; sgnV*trapE; trap1];
+        G = [-Ghalves{1}; zeros(Nsep,1); Ghalves{2}];
+        if sum(cumsum(G)) < 0
+            DurMax = Dur;
+        else
+            DurMin = Dur;
+        end
+        Dur = round(0.5*(DurMax + DurMin));
+        nit = nit+1;
+        if nit>1000
+            error('Could not find FTB gradient')
+        end
+    end
+    
 end
 
 function [G, Ghalves] = genOGSE(Nramp, Nsep, freq, dt, Nextra)
