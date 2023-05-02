@@ -35,6 +35,14 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
 %   freqSearchMode: To achieve desired b-value for OGSE/FTB, when b-value is too low for single period, the algorithm will:
 %       0: reduce frequency (default)
 %       1: add periods
+%   brank3Scale: how to scale gradients when brank = 3
+%       'single': treat params.Gmax as the maximum for any single gradient
+%                 (default)
+%       'net'   : treat params.Gmax as the net gradient amplitude
+%                 considering all channels together. Required if the
+%                 waveform will be rotated. This is done automatically for
+%                 DDE (i.e., brank=2).
+%
 
 
   % Set any missing inputs
@@ -118,6 +126,9 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
       elseif (brank > 1.5) && (brank<2.5)
           % Double diffusion encoding (DDE)
           error('TODO: code DDE. Use something similar to qmastrap for f=0. Can use DODE for f>0')
+          % Scale so that rotations do not cause gradient overshoots
+          Gnet = sqrt(max(sum(G.^2,2)));
+          G = G/Gnet;
       else
           % Spherical tensor encoding (STE)
           if (freq==0)
@@ -130,7 +141,12 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
                       [G, Ghalves] = genIsoF0_spectIso(ceil(gtime/dt),Nsep,Nramp);
               end
           else
-              [G, Ghalves] = params.isofcn(quarterPeriod1,quarterPeriod2,halfPeriod,Nsep,Nper);
+              error('TODO: code STE for freq > 0')
+          end
+          if strcmp(params.brank3Scale,'net')
+              % Scale so that rotations do not cause gradient overshoots
+              Gnet = sqrt(max(sum(G.^2,2)));
+              G = G/Gnet;
           end
       end 
       
@@ -444,6 +460,9 @@ function params = setDefaults(params)
   end
   if (~isfield(params,'OGSEtype')) || isempty(params.OGSEtype)
     params.OGSEtype = 1; % Default to FTB
+  end
+  if (~isfield(params,'brank3Scale')) || isempty(params.brank3Scale)
+    params.brank3Scale = 'single'; 
   end
 end
 

@@ -22,6 +22,9 @@ switch gradID
     otherwise
         error('Unknown scannerID')
 end
+% The paravision pulse sequence rotates STE (brank=3) encodings, so we need
+% to account for that here.
+params.brank3Scale = 'net'; 
 
 % Find TE limiting case. 
 % For the smallest non-zero frequency, force to use
