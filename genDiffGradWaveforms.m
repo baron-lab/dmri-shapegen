@@ -76,6 +76,7 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
   end
   Nramp = ceil(rtime/params.dt);
   Nsep = round(params.tsep/params.dt);
+  Nsep = Nsep + mod(Nsep,2); % Make it even for later assumption
   
   % Set gtime if not provided
   if isempty(gtime)
