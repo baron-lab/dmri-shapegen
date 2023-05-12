@@ -120,7 +120,7 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
                   end
               end
           else
-              Ghalves{1} = makeTrap(ceil(gtime/dt),Nramp);
+              Ghalves{1} = [makeTrap(ceil(gtime/dt)-1,Nramp); 0];
               Ghalves{2} = [];
               G = [-Ghalves{1}; zeros(Nsep,1); Ghalves{1}];
           end
@@ -208,18 +208,25 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
   G = Gscl*G;
   Ghalves{1} = Gscl*Ghalves{1};
   Ghalves{2} = Gscl*Ghalves{2};
-  if Ghalves{1}(end) ~= 0
-      Ghalves{1} = [Ghalves{1}; zeros(1,size(Ghalves{1},2))];
-      if ~isempty(Ghalves{2})
-          Ghalves{2} = [Ghalves{2}; zeros(1,size(Ghalves{2},2))];
-      end
-  end
+  % if Ghalves{1}(end) ~= 0
+  %     Ghalves{1} = [Ghalves{1}; zeros(1,size(Ghalves{1},2))];
+  %     if ~isempty(Ghalves{2})
+  %         Ghalves{2} = [Ghalves{2}; zeros(1,size(Ghalves{2},2))];
+  %     end
+  % end
   out.GAll = G;
   out.Ghalves = Ghalves;
+
+  if (sum(out.Ghalves{1}(1,:)) + sum(out.Ghalves{1}(end,:))) > 0
+      warning('Non-zero gradient value at beginning or end of waveform half 1')
+  end
+  if ~isempty(out.Ghalves{2}) && (sum(out.Ghalves{2}(1,:)) + sum(out.Ghalves{2}(end,:))) > 0
+      warning('Non-zero gradient value at beginning or end of waveform half 2')
+  end
   
   % Check length versus requested
   if gtimeIn
-      if length(Ghalves{1})*dt > gtime
+      if length(Ghalves{1})*dt > gtime + dt
           warning('Requested gtime of %.2f too short. Increased to %.2f ms.', gtime, length(Ghalves{1})*dt)
       end
   end
@@ -331,8 +338,8 @@ function [G, Ghalf] = genIsoF0_qmastrap(nHalf,Nsep,Nramp,params)
         break;
     end
   end
-  Ghalf{1} = G(1:size(Ghalf{1},1),:); 
-  Ghalf{2} = -G(1+size(Ghalf{1},1)+Nsep:end,:); 
+  Ghalf{1} = [G(1:size(Ghalf{1},1),:); [0 0 0]]; 
+  Ghalf{2} = [[0 0 0]; -G(1+size(Ghalf{2},1)+Nsep:end,:)]; 
 end
 
 function [G, Ghalf] = genIsoF0_cardiacInspired(nHalf,Nsep,Nramp,params)

@@ -1,4 +1,4 @@
-function genBrukerWaveforms(freqs, branks, bvals, dirs, gradID,tsep,Gmax,refgrad)
+function genBrukerWaveforms(fname,freqs, branks, bvals, dirs, gradID,tsep,Gmax,refgrad)
 % 
 % e.g., for a typical OGSE scan with several frequencies
 %   freqs   = [0,               30,              60];
@@ -7,8 +7,9 @@ function genBrukerWaveforms(freqs, branks, bvals, dirs, gradID,tsep,Gmax,refgrad
 %   dirs    = {[3, 10,    10],  [3, 10,    10],  [3, 10,    10]};   
 
 if nargin == 0
+    fname = [];
     % Code for testing
-    if (0)
+    if (1)
         freqs   = [0,               30,              60];
         branks  = [1,               1,               1];
         bvals   = {[0, 1000, 2500], [0, 1000, 2500], [0, 1000, 2500]};
@@ -20,8 +21,7 @@ if nargin == 0
         dirs    = {[6, 30,    30],  [3, 30,    40]}; 
     end
     gradID = '9insert';
-    genBrukerWaveforms(freqs, branks, bvals, dirs, gradID);
-elseif nargin<5
+elseif nargin<6
     error('insufficient number of input arguments')
 end
 
@@ -38,15 +38,19 @@ switch gradID
 end
 
 % Check extra inputs. Note: 
-if nargin>7 && ~isempty(refgrad)
+if nargin>8 && ~isempty(refgrad)
     %NOTE: refgrad NOT recommended, since the paravision pulse sequence now rotates STE waveforms
     params.refgrad = refgrad;
 end
-if nargin>6 && ~isempty(Gmax)
+if nargin>7 && ~isempty(Gmax)
     params.Gmax = Gmax;
 end
-if nargin>5 && ~isempty(tsep)
+if nargin>6 && ~isempty(tsep)
     params.tsep = tsep;
+end
+
+if isempty(fname)
+    fname = 'test';
 end
 
 % The paravision pulse sequence rotates STE (brank=3) encodings, so we need
@@ -98,16 +102,27 @@ end
 gtime = max(gtimeAll);
 params.freqSearchMode = 1; % decrease freq instead of adding periods if b-value not achievable in gtime
 dirOut = [];
+dutyScl = [];
+gMaxOut = 0;
 for n=1:length(freqs)
     % Compute waveform
     mb = max(bvals{n});
     out = genDiffGradWaveforms(gtime,mb,branks(n),freqs(n),dirFactAll(n),params);
-    % TODO: save to file
+    gMaxOut = max(gMaxOut,max(sqrt(sum(out.GAll.^2,2))));
+    % Save waveform to file
+    fname_a = sprintf('%s_%dus_rank%d_freq%d', fname, round(gtime*1000), branks(n), freqs(n));
+    if isempty(out.Ghalves{2})
+        saveBrukerWaveform(fname_a,out.Ghalves{1},out.params.dt/1000);
+    else
+        saveBrukerWaveform(fname_a,out.Ghalves,out.params.dt/1000);
+    end
     % Compute direction table
     for nd = 1:length(dirs{n})
         dirOut_a = genDir(dirs{n}(nd)); % Normalized to 1
         dirScale_a = repmat(sqrt(bvals{n}(nd)/mb), dirs{n}(nd), 1);
         dirOut = cat(1,dirOut,[dirOut_a, dirScale_a, repmat(n,dirs{n}(nd),1)]);
+        % Compute gradient duty cycle factor
+        dutyScl = cat(1,dutyScl,sum(abs(out.GAll(:)))*dirScale_a);
     end
     % Check for scaling issues
     dirmax = max(max(abs(dirOut(:,1:3))));
@@ -120,11 +135,14 @@ for n=1:length(freqs)
     else
         freqOut = mean(out.freqCentroid);
     end
-    fprintf('Shape 1: bmax = %f, freq = %.1f, brank = %f\n', trace(out.bmat),...
+    fprintf('Shape %d: bmax = %f, freq = %.1f, brank = %f\n', n, trace(out.bmat),...
         freqOut, rank(out.bmat,trace(out.bmat)/6))
 end
 
-% TODO: reorder directions and save file
+% Reorder directions to distribute gradient duty cycle
+dirOut = sortDirs(dirOut,dutyScl);
+
+% TODO: save file
 
 % TODO: provide option to also save for camino sims?
 
@@ -132,7 +150,7 @@ end
 if hadEffDir
     warning('Be sure to enable efficient dir schemes in pulse sequence GUI to get expected b-values');
 end
-% fprintf('gradient time is %f ms.\n')
-% fprintf('params.Gmax = %f; actual Gmax = %f')
+fprintf('gradient time is %.2f ms.\n', gtime)
+fprintf('params.Gmax = %f; actual Gmax = %f\n', params.Gmax, gMaxOut)
 
 end

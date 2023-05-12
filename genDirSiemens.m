@@ -83,53 +83,8 @@ function [out, dirs] = genDirSiemens(freqs, branks, bvals, dirs, aves, filename)
         end
     end
     
-    % Reordering. Distribute the shell with max duty cycle, then distribute
-    % b0, then randomize the rest
-    dirsOut2 = zeros(size(dirsOut,1),5);
-    inds1 = find(abs(dirsOut(:,6) - max(dirsOut(:,6)))<0.25);
-    inds2 = round(linspace(2,size(dirsOut,1),length(inds1)));
-    inds1 = inds1(randperm(length(inds1))); % Randomize order
-    dirsOut2(inds2,:) = dirsOut(inds1,1:5);
-    % b0
-    inds1_b0 = find(dirsOut(:,6)<0.2);
-    inds2_b0 = round(linspace(1,size(dirsOut,1)-1,length(inds1_b0)));
-    % Find distributed positions for b0 that do not overlap with already
-    % filled
-    for n=1:length(inds2_b0)  
-        skipped = 0;
-        n2 = inds2_b0(n);
-        while any(inds2 == n2) 
-            n2 = n2+1;
-            if n<length(inds2_b0)
-                endInd = inds2_b0(n+1);
-            else
-                endInd = size(dirsOut,1)+1;
-            end
-            if n2>=endInd
-                skipped = 1;
-                break;
-            end
-        end
-        if ~skipped
-            inds2_b0(n) = n2;
-        else
-            inds2_b0(n) = -1;
-        end
-    end
-    inds1_b0 = inds1_b0(inds2_b0>0);
-    inds2_b0 = inds2_b0(inds2_b0>0);
-    dirsOut2(inds2_b0,:) = dirsOut(inds1_b0,1:5);
-    % Randomly fill in the rest of the images
-    inds1_f = 1:size(dirsOut2,1);
-    inds2_f = 1:size(dirsOut2,1);
-    inds1_f([inds1(:);inds1_b0(:)]) = -1;
-    inds2_f([inds2(:);inds2_b0(:)]) = -1;
-    inds1_f = inds1_f(inds1_f>0);
-    inds2_f = inds2_f(inds2_f>0);
-    inds1_f = inds1_f(randperm(length(inds1_f)));
-    dirsOut2(inds2_f,:) = dirsOut(inds1_f,1:5);
-    dirsOut = dirsOut2;
-    clear inds* dirsOut2
+    % Reordering to distribute gradient duty cycle
+    dirsOut = sortDirs(dirsOut(:,1:5),dirsOut(:,6));
 
     % Error checking
     if size(dirsOut,1)~=ND

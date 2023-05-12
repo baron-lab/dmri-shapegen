@@ -1,42 +1,9 @@
-function [GdurLin, GdurIso] = saveBrukerWaveform(arg1,G,dt,dvec)
-
-GdurLin = [];
-GdurIso = [];
-
-% Overloaded function. arg1 can either be a filename for saving, or a
-% struct that is outputted from OGSE_GradGen
-if isstruct(arg1)
-    tsep = arg1.params.tsep;
-    filenamebase = sprintf('_tsep%dp%d_b%d', floor(tsep), round(10*(tsep-floor(tsep))), round(max(arg1.b)));
-    if ~isempty(arg1.GhalfLin)
-        GdurLin = size(arg1.GhalfLin,1)*arg1.params.dt*1000;
-        filename = sprintf('ogse_f%d_dur%d%s', arg1.freq, round(GdurLin*1000), filenamebase);
-        subfunc(filename,arg1.GhalfLin,arg1.params.dt,[1 0 0]);
-        % Always save a basic trapezoid waveform of same duration
-        subfunc(sprintf('pgse_dur%d',round(1000*GdurLin)),[1 0 0],GdurLin/1000,[1 0 0]);
-    end
-    if ~isempty(arg1.GhalfIso)
-        GdurIso = size(arg1.GhalfIso{1},1)*arg1.params.dt*1000;
-        filename = sprintf('iso_f%d_dur%d%s', arg1.freq, round(GdurIso*1000), filenamebase);
-        subfunc(filename,arg1.GhalfIso,arg1.params.dt,[0 0 0]);
-        % Always save a basic pgse waveform of same duration
-        subfunc(sprintf('pgse_dur%d',round(1000*GdurIso)),[1 0 0],GdurIso/1000,[1 0 0]);
-    end
-    if ~isempty(arg1.GhalfDDE)
-        warning('DDE not saved because not recommended for single spin echo')
-    end
-else
-    filename = arg1;
-    if nargin<4
-      dvec = [0 0 1];
-    end
-    subfunc(filename,G,dt,dvec);
-end
-
-
-end
-
-function subfunc(filename,G,dt,dvec)
+function saveBrukerWaveform(filename,G,dt)
+    % filename: self explanatory
+    % G: gradient waveform. Cell array for having different waveform on
+    %    each side of 180 pulse. Each cell (or G itself for same waveform
+    %    on each side) can be size [npoints, N], where N = 1, 2, or 3.
+    % dt: temporal resolution of G [seconds]
     bfact = [];
 
     % Get user
@@ -79,11 +46,11 @@ function subfunc(filename,G,dt,dvec)
       tmp = abs(diff(G,1,1));
     end
     tmp = tmp(:);
-    if ~isempty(tmp)
-        minEquivRiseTime = floor(10^6*dt/max(tmp(:))/sqrt(3)); % divide by sqrt(3) for worst case scenario
-        fprintf('saveBrukerWaveform: Max slew is equivalent to single channel risetime (0 to max G) of %f microseconds\n', minEquivRiseTime);
-        filename = sprintf('%s_rampTime%d', filename, minEquivRiseTime);
-    end
+    % if ~isempty(tmp)
+    %     minEquivRiseTime = floor(10^6*dt/max(tmp(:))/sqrt(3)); % divide by sqrt(3) for worst case scenario
+    %     fprintf('saveBrukerWaveform: Max slew is equivalent to single channel risetime (0 to max G) of %f microseconds\n', minEquivRiseTime);
+    %     filename = sprintf('%s_rampTime%d', filename, minEquivRiseTime);
+    % end
     
     % Open file and add first line
     fid = fopen( filename, 'wt' );
@@ -102,7 +69,6 @@ function subfunc(filename,G,dt,dvec)
     end
     fprintf(fid, '##NPOINTS= %d\n', nG);
     fprintf(fid, '##DURATION= %f\n', nG*dt);
-    fprintf(fid, '##DIRECTIONVEC= %d %d %d\n', dvec);
     fprintf(fid, '##XYDATA= (T X Y Z)\n');
 
     % Add gradient shape
