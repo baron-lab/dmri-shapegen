@@ -1,4 +1,4 @@
-function genBrukerWaveforms(fname,freqs, branks, bvals, dirs, gradID,tsep,Gmax,refgrad)
+function waveforms = genBrukerWaveforms(fname,freqs, branks, bvals, dirs, gradID,tsep,Gmax,refgrad)
 % 
 % e.g., for a typical OGSE scan with several frequencies
 %   freqs   = [0,               30,              60];
@@ -10,7 +10,7 @@ if nargin == 0
     fname = [];
     % Code for testing
     if (1)
-        freqs   = [0,               30,              60];
+        freqs   = [0,               35,              70];
         branks  = [1,               1,               1];
         bvals   = {[0, 1000, 2500], [0, 1000, 2500], [0, 1000, 2500]};
         dirs    = {[3, 10,    10],  [3, 10,    10],  [3, 10,    10]}; 
@@ -100,21 +100,24 @@ end
 
 % Build all waveforms using longest TE
 gtime = max(gtimeAll);
-params.freqSearchMode = 1; % decrease freq instead of adding periods if b-value not achievable in gtime
+params.freqSearchMode = 0; % decrease freq instead of adding periods if b-value not achievable in gtime
 dirOut = [];
 dutyScl = [];
 gMaxOut = 0;
+waveforms = cell(length(freqs),1);
 for n=1:length(freqs)
     % Compute waveform
     mb = max(bvals{n});
-    out = genDiffGradWaveforms(gtime,mb,branks(n),freqs(n),dirFactAll(n),params);
-    gMaxOut = max(gMaxOut,max(sqrt(sum(out.GAll.^2,2))));
+    waveforms{n} = genDiffGradWaveforms(gtime,mb,branks(n),freqs(n),dirFactAll(n),params);
+    gMaxOut = max(gMaxOut,max(sqrt(sum(waveforms{n}.GAll.^2,2))));
+    % TODO: need to take into account shapescale in direction scaling (but
+    % NOT dutyScl, because that uses the actual gmax)
     % Save waveform to file
-    fname_a = sprintf('%s_%dus_rank%d_freq%d', fname, round(gtime*1000), branks(n), freqs(n));
-    if isempty(out.Ghalves{2})
-        saveBrukerWaveform(fname_a,out.Ghalves{1},out.params.dt/1000);
+    fname_a = sprintf('%s_%dus_rank%d_freq%d', fname, round(gtime*1000), branks(n), (freqs(n)>0)*round(waveforms{n}.freqCentroid));
+    if isempty(waveforms{n}.Ghalves{2})
+        saveBrukerWaveform(fname_a,waveforms{n}.Ghalves{1},waveforms{n}.params.dt/1000);
     else
-        saveBrukerWaveform(fname_a,out.Ghalves,out.params.dt/1000);
+        saveBrukerWaveform(fname_a,waveforms{n}.Ghalves,waveforms{n}.params.dt/1000);
     end
     % Compute direction table
     for nd = 1:length(dirs{n})
@@ -122,7 +125,7 @@ for n=1:length(freqs)
         dirScale_a = repmat(sqrt(bvals{n}(nd)/mb), dirs{n}(nd), 1);
         dirOut = cat(1,dirOut,[dirOut_a, dirScale_a, repmat(n,dirs{n}(nd),1)]);
         % Compute gradient duty cycle factor
-        dutyScl = cat(1,dutyScl,sum(abs(out.GAll(:)))*dirScale_a);
+        dutyScl = cat(1,dutyScl,sum(abs(waveforms{n}.GAll(:)))*dirScale_a);
     end
     % Check for scaling issues
     dirmax = max(max(abs(dirOut(:,1:3))));
@@ -133,10 +136,10 @@ for n=1:length(freqs)
     if freqs(n) == 0
         freqOut = 0;
     else
-        freqOut = mean(out.freqCentroid);
+        freqOut = mean(waveforms{n}.freqCentroid);
     end
-    fprintf('Shape %d: bmax = %f, freq = %.1f, brank = %f\n', n, trace(out.bmat),...
-        freqOut, rank(out.bmat,trace(out.bmat)/6))
+    fprintf('Shape %d: bmax = %f, freq = %.1f, brank = %f\n', n, trace(waveforms{n}.bmat),...
+        freqOut, rank(waveforms{n}.bmat,trace(waveforms{n}.bmat)/6))
 end
 
 % Reorder directions to distribute gradient duty cycle

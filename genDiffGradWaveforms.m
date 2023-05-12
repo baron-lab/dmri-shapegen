@@ -161,7 +161,7 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
                 Nextra = Nextra + 1;
               else
                   freq = freq-1;
-                  warning('Decreasing freq to achieve target b-value: new is %.1f Hz', freq)
+                  fprintf('  WARNING: Decreasing freq to achieve target b-value: new is %.1f Hz\n', freq)
                   if freq < 1
                       error('Requested b-value too large')
                   end
@@ -214,21 +214,28 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
   %         Ghalves{2} = [Ghalves{2}; zeros(1,size(Ghalves{2},2))];
   %     end
   % end
-  out.GAll = G;
-  out.Ghalves = Ghalves;
-
-  if (sum(out.Ghalves{1}(1,:)) + sum(out.Ghalves{1}(end,:))) > 0
-      warning('Non-zero gradient value at beginning or end of waveform half 1')
-  end
-  if ~isempty(out.Ghalves{2}) && (sum(out.Ghalves{2}(1,:)) + sum(out.Ghalves{2}(end,:))) > 0
-      warning('Non-zero gradient value at beginning or end of waveform half 2')
-  end
   
   % Check length versus requested
   if gtimeIn
       if length(Ghalves{1})*dt > gtime + dt
           warning('Requested gtime of %.2f too short. Increased to %.2f ms.', gtime, length(Ghalves{1})*dt)
+      elseif (length(Ghalves{1})*dt < gtime + dt)
+          Nfill = (gtime/dt)+1 - length(Ghalves{1});
+          Ghalves{1} = cat(1,zeros(Nfill,1),Ghalves{1});
+          if ~isempty(Ghalves{2})
+              Ghalves{2} = cat(1,Ghalves{2},zeros(Nfill,1));
+          end
       end
+  end
+
+  % Set output
+  out.GAll = G;
+  out.Ghalves = Ghalves;
+  if (sum(out.Ghalves{1}(1,:)) + sum(out.Ghalves{1}(end,:))) > 0
+      warning('Non-zero gradient value at beginning or end of waveform half 1')
+  end
+  if ~isempty(out.Ghalves{2}) && (sum(out.Ghalves{2}(1,:)) + sum(out.Ghalves{2}(end,:))) > 0
+      warning('Non-zero gradient value at beginning or end of waveform half 2')
   end
   
   % Compute spectra. Only include central 1 kHz
@@ -509,8 +516,8 @@ function [G, Ghalves] = genFTB(Nramp, Nsep, freq, dt, Nextra)
     nit = 0;
     while DurMax - DurMin > 1
         trap1 = makeTrap(round(Dur)+2*Nramp,Nramp);
-        Ghalves{1} = [trap1; trapE; sgnV*trapT];
-        Ghalves{2} = [sgnV*trapT; sgnV*trapE; trap1];
+        Ghalves{1} = [trap1; trapE; sgnV*trapT; 0];
+        Ghalves{2} = [sgnV*trapT; sgnV*trapE; trap1; 0];
         G = [-Ghalves{1}; zeros(Nsep,1); Ghalves{2}];
         if sum(cumsum(G)) < 0
             DurMax = Dur;
@@ -541,7 +548,7 @@ function [G, Ghalves] = genOGSE(Nramp, Nsep, freq, dt, Nextra)
         trapE = cat(1,trapE,sgnV*trap2);
         sgnV = -sgnV;
     end
-    Ghalves{1} = [-trap1; trapE; sgnV*trap2; -sgnV*trap1];
+    Ghalves{1} = [-trap1; trapE; sgnV*trap2; -sgnV*trap1; 0];
     Ghalves{2} = [];
     G = [-Ghalves{1}; zeros(Nsep,1); Ghalves{1}];
 end
