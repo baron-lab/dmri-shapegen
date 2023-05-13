@@ -77,9 +77,12 @@ function dirs = genDir(ndir)
             x = x0;
         end
         dirs = toCart([[0,0];x]);
-        %figure; dirsPlot = [-dirs;dirs]; plot3(dirsPlot(:,1),dirsPlot(:,2),dirsPlot(:,3),'.');
+        figure; dirsPlot = [-dirs;dirs]; plot3(dirsPlot(:,1),dirsPlot(:,2),dirsPlot(:,3),'.');
     end
     dirs = dirs/max(sqrt(sum(dirs.^2,2)));
+
+    % dirsPlot = [-dirs;dirs];
+    % figure; plot3(dirsPlot(:,1),dirsPlot(:,2),dirsPlot(:,3),'.')
 end
 
 function C = estaticCost(phiThet)

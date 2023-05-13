@@ -220,10 +220,10 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
       if length(Ghalves{1})*dt > gtime + dt
           warning('Requested gtime of %.2f too short. Increased to %.2f ms.', gtime, length(Ghalves{1})*dt)
       elseif (length(Ghalves{1})*dt < gtime + dt)
-          Nfill = (gtime/dt)+1 - length(Ghalves{1});
-          Ghalves{1} = cat(1,zeros(Nfill,1),Ghalves{1});
+          Nfill = round((gtime/dt)+1 - length(Ghalves{1}));
+          Ghalves{1} = cat(1,zeros(Nfill,size(Ghalves{1},2)),Ghalves{1});
           if ~isempty(Ghalves{2})
-              Ghalves{2} = cat(1,Ghalves{2},zeros(Nfill,1));
+              Ghalves{2} = cat(1,Ghalves{2},zeros(Nfill,size(Ghalves{1},2)));
           end
       end
   end

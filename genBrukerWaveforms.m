@@ -1,4 +1,4 @@
-function waveforms = genBrukerWaveforms(fname,freqs, branks, bvals, dirs, gradID,tsep,Gmax,refgrad)
+function waveforms = genBrukerWaveforms(filename,freqs, branks, bvals, dirs, gradID,tsep,Gmax,refgrad)
 % 
 % e.g., for a typical OGSE scan with several frequencies
 %   freqs   = [0,               30,              60];
@@ -7,18 +7,18 @@ function waveforms = genBrukerWaveforms(fname,freqs, branks, bvals, dirs, gradID
 %   dirs    = {[3, 10,    10],  [3, 10,    10],  [3, 10,    10]};   
 
 if nargin == 0
-    fname = [];
-    % Code for testing
+    filename = [];
+    % Code for testing. Might be appropriate for ex vivo
     if (1)
-        freqs   = [0,               35,              70];
+        freqs   = [0,               32,              60];
         branks  = [1,               1,               1];
-        bvals   = {[0, 1000, 2500], [0, 1000, 2500], [0, 1000, 2500]};
-        dirs    = {[3, 10,    10],  [3, 10,    10],  [3, 10,    10]}; 
+        bvals   = {[0, 2250, 4500], [2250, 4500], [2250, 4500]};
+        dirs    = {[10, 10,    10],  [10,    10],  [10,    10]}; 
     else
         freqs   = [0,               0];
         branks  = [3,               1];
-        bvals   = {[0, 1000, 2000], [0, 1000, 2000]};
-        dirs    = {[6, 30,    30],  [3, 30,    40]}; 
+        bvals   = {[4500],   [0, 2250, 4500]};
+        dirs    = {[30],     [6, 40,    40]}; 
     end
     gradID = '9insert';
 elseif nargin<6
@@ -49,13 +49,38 @@ if nargin>6 && ~isempty(tsep)
     params.tsep = tsep;
 end
 
-if isempty(fname)
-    fname = 'test';
+if isempty(filename)
+    filename = 'test';
 end
 
 % The paravision pulse sequence rotates STE (brank=3) encodings, so we need
 % to account for that here.
 params.brank3Scale = 'net'; 
+
+% Find dirfact
+warning('TODO: make pulse sequence able to handle efficient schemes for OGSE while allowing non-efficient for PGSE; then make this code only check max b shell, and then later look for middle b-shells getting scaled too high')
+warning('   for now ALL b-values must have directions be 4, 6, or 10 to have efficient schemes work')
+dirFact = sqrt(3);
+ND = 0;
+for n = 1:length(freqs)
+    ND = ND + sum(dirs{n});
+    % Account for efficient direction schemes
+    for ind=1:length(dirs{n})
+        if (dirs{n}(ind) == 10) || (dirs{n}(ind) == 6)
+            dirFact = min(dirFact,sqrt(2));
+        elseif dirs{n}(ind) == 4
+            dirFact = min(dirFact,sqrt(3));
+        else
+            dirFact = 1;
+        end
+        if any(branks > 1)
+            if dirFact > 1
+                warning('On paravision 360 pulse sequence, can not mix brank>1 with efficient dir schemes')
+                dirFact = 1;
+            end
+        end
+    end
+end
 
 % Find TE limiting case. 
 % For the smallest non-zero frequency, force to use
@@ -63,26 +88,9 @@ params.brank3Scale = 'net';
 % possible, and then adjust freq to get desired b-values from there
 freqsNon0 = freqs(freqs>0);
 gtimeAll = zeros(length(freqs),1);
-hadEffDir = 0;
-dirFactAll = zeros(length(freqs));
 for n = 1:length(freqs)
     % Account for efficient direction schemes
-    [mb, ind] = max(bvals{n});
-    dirFact = 1;
-    if (dirs{n}(ind) == 10) || (dirs{n}(ind) == 6)
-        dirFact = sqrt(2);
-        hadEffDir = 1;
-    elseif dirs{n}(ind) == 4
-        dirFact = sqrt(3);
-        hadEffDir = 1;
-    end
-    if any(branks > 1)
-        if dirFact > 1
-            warning('On paravision 360 pulse sequence, can not mix brank>1 with efficient dir schemes')
-            dirFact = 1;
-        end
-    end
-    dirFactAll(n) = dirFact;
+    mb = max(bvals{n});
     % Determine which frequency case we're dealing with
     if (freqs(n) > 0)
         if min(freqsNon0) == freqs(n)
@@ -106,19 +114,23 @@ dutyScl = [];
 gMaxOut = 0;
 waveforms = cell(length(freqs),1);
 for n=1:length(freqs)
-    % Compute waveform
+    % Compute waveforms
     mb = max(bvals{n});
-    waveforms{n} = genDiffGradWaveforms(gtime,mb,branks(n),freqs(n),dirFactAll(n),params);
+    waveforms{n} = genDiffGradWaveforms(gtime,mb,branks(n),freqs(n),dirFact,params);
     gMaxOut = max(gMaxOut,max(sqrt(sum(waveforms{n}.GAll.^2,2))));
-    % TODO: need to take into account shapescale in direction scaling (but
-    % NOT dutyScl, because that uses the actual gmax)
     % Save waveform to file
-    fname_a = sprintf('%s_%dus_rank%d_freq%d', fname, round(gtime*1000), branks(n), (freqs(n)>0)*round(waveforms{n}.freqCentroid));
+    fname_a = sprintf('%s_%dus_rank%d_freq%d', filename, round(gtime*1000), branks(n), (freqs(n)>0)*round(waveforms{n}.freqCentroid));
     if isempty(waveforms{n}.Ghalves{2})
         saveBrukerWaveform(fname_a,waveforms{n}.Ghalves{1},waveforms{n}.params.dt/1000);
     else
         saveBrukerWaveform(fname_a,waveforms{n}.Ghalves,waveforms{n}.params.dt/1000);
     end
+end
+
+% Compute directions and scalings
+for n=1:length(freqs)
+    mb = max(bvals{n});
+    % TODO: need to take into account shapescale in direction scaling (but
     % Compute direction table
     for nd = 1:length(dirs{n})
         dirOut_a = genDir(dirs{n}(nd)); % Normalized to 1
@@ -129,7 +141,7 @@ for n=1:length(freqs)
     end
     % Check for scaling issues
     dirmax = max(max(abs(dirOut(:,1:3))));
-    if abs(1/dirmax - dirFactAll(n)) > 0.05
+    if abs(1/dirmax - dirFact) > 0.05
         error('dirFact mismatch. Possible that innefficient dir scheme used for a b-shell close to the max b')
     end
     % Report values to user
@@ -141,16 +153,34 @@ for n=1:length(freqs)
     fprintf('Shape %d: bmax = %f, freq = %.1f, brank = %f\n', n, trace(waveforms{n}.bmat),...
         freqOut, rank(waveforms{n}.bmat,trace(waveforms{n}.bmat)/6))
 end
+% Error checking
+if size(dirOut,1)~=ND
+    error('Number of directions mismatch');
+end
 
 % Reorder directions to distribute gradient duty cycle
 dirOut = sortDirs(dirOut,dutyScl);
 
-% TODO: save file
+% Save directions file
+if length(filename)>3 && strcmp(filename(end-3:end), '.dat')
+    filename = filename(1:end-4);
+end
+% Start with info
+filename = sprintf('%s_%dus_%ddir', filename, round(gtime*1000), size(dirOut,1));
+filename = [filename, '.dat'];
+fid = fopen( filename, 'wt' );
+fprintf(fid, '[directions=%d]\n', size(dirOut,1));
+fprintf(fid, 'CoordinateSystem = xyz\n');
+fprintf(fid, 'Normalisation = unity\n');
+for n=1:size(dirOut,1)
+    fprintf( fid, 'Vector[%d] = ( %.5f, %.5f, %.5f, %.5f, %d )\n', n-1, dirOut(n,1), dirOut(n,2), dirOut(n,3), dirOut(n,4), round(dirOut(n,5)) );
+end
+fclose(fid);
 
 % TODO: provide option to also save for camino sims?
 
 % Outputs
-if hadEffDir
+if dirFact > 1
     warning('Be sure to enable efficient dir schemes in pulse sequence GUI to get expected b-values');
 end
 fprintf('gradient time is %.2f ms.\n', gtime)
