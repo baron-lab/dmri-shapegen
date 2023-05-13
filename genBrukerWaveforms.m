@@ -58,8 +58,8 @@ end
 params.brank3Scale = 'net'; 
 
 % Find dirfact
-warning('TODO: make pulse sequence able to handle efficient schemes for OGSE while allowing non-efficient for PGSE; then make this code only check max b shell, and then later look for middle b-shells getting scaled too high')
-warning('   for now ALL b-values must have directions be 4, 6, or 10 to have efficient schemes work')
+fprintf('WARNING: TODO: make pulse sequence able to handle efficient schemes for OGSE while allowing\n non-efficient for PGSE; then make this code only check max b shell,\n and then later look for middle b-shells getting scaled too high\n')
+fprintf(' For now ALL b-values must have directions be 4, 6, or 10 to have efficient schemes work\n')
 dirFact = sqrt(3);
 ND = 0;
 for n = 1:length(freqs)
@@ -111,13 +111,13 @@ gtime = max(gtimeAll);
 params.freqSearchMode = 0; % decrease freq instead of adding periods if b-value not achievable in gtime
 dirOut = [];
 dutyScl = [];
-gMaxOut = 0;
 waveforms = cell(length(freqs),1);
+gMaxAll = zeros(length(freqs),1);
 for n=1:length(freqs)
     % Compute waveforms
     mb = max(bvals{n});
     waveforms{n} = genDiffGradWaveforms(gtime,mb,branks(n),freqs(n),dirFact,params);
-    gMaxOut = max(gMaxOut,max(sqrt(sum(waveforms{n}.GAll.^2,2))));
+    gMaxAll(n) = max(sqrt(sum(waveforms{n}.GAll.^2,2)));
     % Save waveform to file
     fname_a = sprintf('%s_%dus_rank%d_freq%d', filename, round(gtime*1000), branks(n), (freqs(n)>0)*round(waveforms{n}.freqCentroid));
     if isempty(waveforms{n}.Ghalves{2})
@@ -126,16 +126,17 @@ for n=1:length(freqs)
         saveBrukerWaveform(fname_a,waveforms{n}.Ghalves,waveforms{n}.params.dt/1000);
     end
 end
+shapeScale = gMaxAll/max(gMaxAll); % Extra scaling needed per shape
 
 % Compute directions and scalings
 for n=1:length(freqs)
     mb = max(bvals{n});
-    % TODO: need to take into account shapescale in direction scaling (but
     % Compute direction table
     for nd = 1:length(dirs{n})
         dirOut_a = genDir(dirs{n}(nd)); % Normalized to 1
         dirScale_a = repmat(sqrt(bvals{n}(nd)/mb), dirs{n}(nd), 1);
-        dirOut = cat(1,dirOut,[dirOut_a, dirScale_a, repmat(n,dirs{n}(nd),1)]);
+        dirScale_b = shapeScale(n)*dirScale_a; % this is scaling the psd does, because the waveforms are normalized
+        dirOut = cat(1,dirOut,[dirOut_a, dirScale_b, repmat(n,dirs{n}(nd),1)]);
         % Compute gradient duty cycle factor
         dutyScl = cat(1,dutyScl,sum(abs(waveforms{n}.GAll(:)))*dirScale_a);
     end
@@ -184,6 +185,6 @@ if dirFact > 1
     warning('Be sure to enable efficient dir schemes in pulse sequence GUI to get expected b-values');
 end
 fprintf('gradient time is %.2f ms.\n', gtime)
-fprintf('params.Gmax = %f; actual Gmax = %f\n', params.Gmax, gMaxOut)
+fprintf('params.Gmax = %f; actual Gmax = %f\n', params.Gmax, max(gMaxAll))
 
 end

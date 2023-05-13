@@ -161,7 +161,7 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
                 Nextra = Nextra + 1;
               else
                   freq = freq-1;
-                  fprintf('  WARNING: Decreasing freq to achieve target b-value: new is %.1f Hz\n', freq)
+                  fprintf('  INFO: Decreasing freq to achieve target b-value: new is %.1f Hz\n', freq)
                   if freq < 1
                       error('Requested b-value too large')
                   end
