@@ -1,5 +1,6 @@
 function waveforms = genBrukerWaveforms(filename,freqs, branks, bvals, dirs, gradID,tsep,Gmax,refgrad)
 % 
+%
 % e.g., for a typical OGSE scan with several frequencies
 %   freqs   = [0,               30,              60];
 %   branks  = [1,               1,               1];
@@ -119,11 +120,11 @@ for n=1:length(freqs)
     waveforms{n} = genDiffGradWaveforms(gtime,mb,branks(n),freqs(n),dirFact,params);
     gMaxAll(n) = max(sqrt(sum(waveforms{n}.GAll.^2,2)));
     % Save waveform to file
-    fname_a = sprintf('%s_%dus_rank%d_freq%d', filename, round(gtime*1000), branks(n), (freqs(n)>0)*round(waveforms{n}.freqCentroid));
+    fname_a = sprintf('%s_shape%d_%dus_rank%d_freq%d', filename, n, round(gtime*1000), branks(n), (freqs(n)>0)*round(waveforms{n}.freqCentroid));
     if isempty(waveforms{n}.Ghalves{2})
-        saveBrukerWaveform(fname_a,waveforms{n}.Ghalves{1},waveforms{n}.params.dt/1000);
+        saveBrukerWaveform(fname_a,waveforms{n}.Ghalves{1},waveforms{n}.params.dt/1000,params.tsep/1000);
     else
-        saveBrukerWaveform(fname_a,waveforms{n}.Ghalves,waveforms{n}.params.dt/1000);
+        saveBrukerWaveform(fname_a,waveforms{n}.Ghalves,waveforms{n}.params.dt/1000,params.tsep/1000);
     end
 end
 shapeScale = gMaxAll/max(gMaxAll); % Extra scaling needed per shape
@@ -158,6 +159,9 @@ end
 if size(dirOut,1)~=ND
     error('Number of directions mismatch');
 end
+if any(dirOut(:,4)>1)
+    error('Gradient scaling > 1 detected')
+end
 
 % Reorder directions to distribute gradient duty cycle
 dirOut = sortDirs(dirOut,dutyScl);
@@ -167,14 +171,14 @@ if length(filename)>3 && strcmp(filename(end-3:end), '.dat')
     filename = filename(1:end-4);
 end
 % Start with info
-filename = sprintf('%s_%dus_%ddir', filename, round(gtime*1000), size(dirOut,1));
+filename = sprintf('%s_dirTab_%dus_%ddir', filename, round(gtime*1000), size(dirOut,1));
 filename = [filename, '.dat'];
-fid = fopen( filename, 'wt' );
+fid = fopen( filename, 'w' );
 fprintf(fid, '[directions=%d]\n', size(dirOut,1));
 fprintf(fid, 'CoordinateSystem = xyz\n');
 fprintf(fid, 'Normalisation = unity\n');
 for n=1:size(dirOut,1)
-    fprintf( fid, 'Vector[%d] = ( %.5f, %.5f, %.5f, %.5f, %d )\n', n-1, dirOut(n,1), dirOut(n,2), dirOut(n,3), dirOut(n,4), round(dirOut(n,5)) );
+    fprintf( fid, 'Vector[%d] = ( %.5f, %.5f, %.5f, %.5f, %d )\n', n, dirOut(n,1), dirOut(n,2), dirOut(n,3), dirOut(n,4), round(dirOut(n,5)) );
 end
 fclose(fid);
 

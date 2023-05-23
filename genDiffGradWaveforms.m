@@ -67,13 +67,9 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
       error('Maximum value of dirFact is sqrt(3). Min is 1.')
   end
   
-  % Determine risetime [ms]
-  rtime = params.Gmax*dirFact/params.Smax;
-  if brank > 1
-      % There may be some simultaneous ramping for brank > 1, so reduce max
-      % single channel slew.
-      rtime = rtime*sqrt(3);
-  end
+  % Determine risetime [ms]. Multiply by sqrt(3) so that simultaneous
+  % slewing does not cause net slew to exceed provided value.
+  rtime = params.Gmax/params.Smax*sqrt(3);
   Nramp = ceil(rtime/params.dt);
   Nsep = round(params.tsep/params.dt);
   Nsep = Nsep + mod(Nsep,2); % Make it even for later assumption

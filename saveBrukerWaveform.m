@@ -1,10 +1,16 @@
-function saveBrukerWaveform(filename,G,dt)
+function saveBrukerWaveform(filename,G,dt,sep)
     % filename: self explanatory
     % G: gradient waveform. Cell array for having different waveform on
     %    each side of 180 pulse. Each cell (or G itself for same waveform
     %    on each side) can be size [npoints, N], where N = 1, 2, or 3.
     % dt: temporal resolution of G [seconds]
+    % sep: separation of diffusion gradient lobes (from end of first to
+    % start of the other on the other side of 180). [seconds]
     bfact = [];
+
+    if nargin<4
+        sep = [];
+    end
 
     % Get user
     if ismac || isunix
@@ -53,7 +59,7 @@ function saveBrukerWaveform(filename,G,dt)
     % end
     
     % Open file and add first line
-    fid = fopen( filename, 'wt' );
+    fid = fopen( filename, 'w' );
     fprintf( fid, 'VERSION: GRADIENT_WAVEFORM\n');
 
     % Add preamble
@@ -69,6 +75,10 @@ function saveBrukerWaveform(filename,G,dt)
     end
     fprintf(fid, '##NPOINTS= %d\n', nG);
     fprintf(fid, '##DURATION= %f\n', nG*dt);
+    if ~isempty(sep)
+        % ##SEPARATION is measured from start of 1st waveform to start of 2nd
+        fprintf(fid, '##SEPARATION= %f\n', nG*dt + sep); 
+    end
     fprintf(fid, '##XYDATA= (T X Y Z)\n');
 
     % Add gradient shape
