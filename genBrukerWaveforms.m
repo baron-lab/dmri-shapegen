@@ -1,5 +1,7 @@
-function waveforms = genBrukerWaveforms(filename,freqs, branks, bvals, dirs, gradID,tsep,Gmax,refgrad)
+function waveforms = genBrukerWaveforms(filename,freqs, branks, bvals, dirs, gradID,optIn)
 % 
+% freqs: use a pos value for freq tuned bipolar and a neg value for
+% standard OGSE.
 %
 % e.g., for a typical OGSE scan with several frequencies
 %   freqs   = [0,               30,              60];
@@ -9,12 +11,26 @@ function waveforms = genBrukerWaveforms(filename,freqs, branks, bvals, dirs, gra
 
 if nargin == 0
     filename = [];
-    % Code for testing. Might be appropriate for ex vivo
+    % Code for testing. 
     if (1)
-        freqs   = [0,               32,              60];
+        % Might be appropriate for ex vivo
+        freqs   = [0,               35,              66];
         branks  = [1,               1,               1];
         bvals   = {[0, 2250, 4500], [2250, 4500], [2250, 4500]};
-        dirs    = {[10, 10,    10],  [10,    10],  [10,    10]}; 
+        dirs    = {[10, 10,    10],  [10,    10],  [10,    10]};
+        %
+        % DoD sequence
+        % freqs   = [0,               60,              -119];
+        % branks  = [1,               1,               1];
+        % bvals   = {[0, 1000, 2450], [1000, 2450],    [1000, 2450]};
+        % dirs    = {[6, 10,   10],   [10,   10],      [10,   10]};
+        %
+        % For testing efficient dir scheme vs DoD sequence
+        % optIn.freqSearchAll = [0 1 1];
+        % freqs   = [0,               -58,              -119];
+        % branks  = [1,               1,               1];
+        % bvals   = {[0, 1000, 2450], [1000, 2450],    [1000, 2450]};
+        % dirs    = {[6, 40,   40],   [40,   40],      [40,   40]};
     else
         freqs   = [0,               0];
         branks  = [3,               1];
@@ -26,28 +42,37 @@ elseif nargin<6
     error('insufficient number of input arguments')
 end
 
+
 % Set parameters based on gradient parameters
 switch gradID
     case '9insert'
         % Bruker 9.4 T with gradient insert
         risetime = 150*1.05; % us
-        params.Gmax = 700; % mT/m. Don't go right to max because of gradient duty cycle issues
-        params.Smax = 800/risetime*1000; % mT/m/ms. Not using actual hardware Gmax to be slightly conservative
-        params.tsep = 7.5; % ms
+        params.Gmax = 850; % mT/m. Don't go right to max because of gradient duty cycle issues
+        params.Smax = 850/risetime*1000; % mT/m/ms. Not using actual hardware Gmax to be slightly conservative
+        params.tsep = 7; % ms
     otherwise
         error('Unknown scannerID')
 end
 
-% Check extra inputs. Note: 
-if nargin>8 && ~isempty(refgrad)
+% Check extra inputs. 
+if ~exist("optIn","var")
+    optIn = [];
+end
+if isfield(optIn,"refGrad") && ~isempty(optIn.refgrad)
     %NOTE: refgrad NOT recommended, since the paravision pulse sequence now rotates STE waveforms
-    params.refgrad = refgrad;
+    params.refgrad = optIn.refgrad;
 end
-if nargin>7 && ~isempty(Gmax)
-    params.Gmax = Gmax;
+if isfield(optIn,"Gmax") && ~isempty(optIn.Gmax)
+    params.Gmax = optIn.Gmax;
 end
-if nargin>6 && ~isempty(tsep)
-    params.tsep = tsep;
+if isfield(optIn,"tsep") && ~isempty(optIn.tsep)
+    params.tsep = optIn.tsep;
+end
+if isfield(optIn,"freqSearchAll") && ~isempty(optIn.freqSearchAll)
+    freqSearchAll = optIn.freqSearchAll;
+else
+    freqSearchAll = zeros(size(freqs));
 end
 
 if isempty(filename)
@@ -58,9 +83,13 @@ end
 % to account for that here.
 params.brank3Scale = 'net'; 
 
+% Set ogse types
+OGSEtypes = (freqs >= 0);
+freqs = abs(freqs);
+
 % Find dirfact
-fprintf('WARNING: TODO: make pulse sequence able to handle efficient schemes for OGSE while allowing\n non-efficient for PGSE; then make this code only check max b shell,\n and then later look for middle b-shells getting scaled too high\n')
-fprintf(' For now ALL b-values must have directions be 4, 6, or 10 to have efficient schemes work\n')
+fprintf('WARNING: TODO: make pulse sequence able to handle efficient schemes for OGSE while allowing\n  non-efficient for PGSE; then make this code only check max b shell,\n  and then later look for middle b-shells getting scaled too high\n')
+fprintf('  For now ALL b-values must have directions be 4, 6, or 10 to have efficient schemes work\n')
 dirFact = sqrt(3);
 ND = 0;
 for n = 1:length(freqs)
@@ -94,22 +123,26 @@ for n = 1:length(freqs)
     mb = max(bvals{n});
     % Determine which frequency case we're dealing with
     if (freqs(n) > 0)
-        if min(freqsNon0) == freqs(n)
-            % Lowest non-zero freq
-            params.freqSearchMode = 0;
-        else
-            % Skip higher frequencies, since design strategy is to not 
-            % limit TE based on them.
-            continue;
-        end
+        % if min(freqsNon0) == freqs(n)
+        %     % Lowest non-zero freq
+        %     params.freqSearchMode = 0;
+        % else
+        %     % Skip higher frequencies, since design strategy is to not 
+        %     % limit TE based on them.
+        %     continue;
+        % end
+        params.freqSearchMode = freqSearchAll(n);
     end
+    params.OGSEtype = OGSEtypes(n);
     out = genDiffGradWaveforms([],mb,branks(n),freqs(n),dirFact,params);
     gtimeAll(n) = length(out.Ghalves{1})*out.params.dt;
 end
 
 % Build all waveforms using longest TE
-gtime = max(gtimeAll);
-params.freqSearchMode = 0; % decrease freq instead of adding periods if b-value not achievable in gtime
+[gtime, gtimeInd] = max(gtimeAll);
+fprintf('Limiting case for gradient time: freq = %.1f, brank = %d\n', freqs(gtimeInd), branks(gtimeInd))
+gtime = gtime + 2*out.params.dt; % Avoid off by 1 errors
+params.freqSearchMode = freqSearchAll(n); % decrease freq instead of adding periods if b-value not achievable in gtime
 dirOut = [];
 dutyScl = [];
 waveforms = cell(length(freqs),1);
@@ -117,6 +150,8 @@ gMaxAll = zeros(length(freqs),1);
 for n=1:length(freqs)
     % Compute waveforms
     mb = max(bvals{n});
+    params.OGSEtype = OGSEtypes(n);
+    params.freqSearchMode = freqSearchAll(n);
     waveforms{n} = genDiffGradWaveforms(gtime,mb,branks(n),freqs(n),dirFact,params);
     gMaxAll(n) = max(sqrt(sum(waveforms{n}.GAll.^2,2)));
     % Save waveform to file
@@ -152,7 +187,7 @@ for n=1:length(freqs)
     else
         freqOut = mean(waveforms{n}.freqCentroid);
     end
-    fprintf('Shape %d: bmax = %f, freq = %.1f, brank = %f\n', n, trace(waveforms{n}.bmat),...
+    fprintf('Shape %d: bmax = %f, freq centroid = %.1f, brank = %f\n', n, trace(waveforms{n}.bmat),...
         freqOut, rank(waveforms{n}.bmat,trace(waveforms{n}.bmat)/6))
 end
 % Error checking

@@ -153,8 +153,8 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
           if bvalOut < bval
               % Need extra periods
               if params.freqSearchMode == 1
-                warning('Extra OGSE/FTB periods needed to reach desired b.')
-                Nextra = Nextra + 1;
+                  Nextra = Nextra + 1;
+                  fprintf('  INFO: Added OGSE/FTB period to reach desired b: total %d extra periods\n', Nextra)
               else
                   freq = freq-1;
                   fprintf('  INFO: Decreasing freq to achieve target b-value: new is %.1f Hz\n', freq)
@@ -216,6 +216,7 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
       if length(Ghalves{1})*dt > gtime + dt
           warning('Requested gtime of %.2f too short. Increased to %.2f ms.', gtime, length(Ghalves{1})*dt)
       elseif (length(Ghalves{1})*dt < gtime + dt)
+          % Fill with zeroes
           Nfill = round((gtime/dt)+1 - length(Ghalves{1}));
           Ghalves{1} = cat(1,zeros(Nfill,size(Ghalves{1},2)),Ghalves{1});
           if ~isempty(Ghalves{2})
