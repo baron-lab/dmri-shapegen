@@ -14,16 +14,16 @@ if nargin == 0
     % Code for testing. 
     if (1)
         % Might be appropriate for ex vivo
-        freqs   = [0,               35,              66];
-        branks  = [1,               1,               1];
-        bvals   = {[0, 2250, 4500], [2250, 4500], [2250, 4500]};
-        dirs    = {[10, 10,    10],  [10,    10],  [10,    10]};
+        % freqs   = [0,               35,              66];
+        % branks  = [1,               1,               1];
+        % bvals   = {[0, 2250, 4500], [2250, 4500], [2250, 4500]};
+        % dirs    = {[10, 10,    10],  [10,    10],  [10,    10]};
         %
         % DoD sequence
-        % freqs   = [0,               60,              -119];
-        % branks  = [1,               1,               1];
-        % bvals   = {[0, 1000, 2450], [1000, 2450],    [1000, 2450]};
-        % dirs    = {[6, 10,   10],   [10,   10],      [10,   10]};
+        freqs   = [0,               57,              -119];
+        branks  = [1,               1,               1];
+        bvals   = {[0, 1000, 2450], [0, 1000, 2450],    [1000, 2450]};
+        dirs    = {[4, 10,   10],   [4, 10,   10],      [10,   10]};
         %
         % For testing efficient dir scheme vs DoD sequence
         % optIn.freqSearchAll = [0 1 1];
