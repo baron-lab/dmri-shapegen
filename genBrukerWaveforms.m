@@ -42,6 +42,11 @@ elseif nargin<6
     error('insufficient number of input arguments')
 end
 
+% Set default parameters
+params.staticSTE = 0; % This makes it so STE is always along z, which is here for backwards
+                      % compatibility with paravision 6 & 7 version of sequence.
+params.brank3Scale = 'net'; % The paravision pulse sequence rotates STE (brank=3) encodings, so we need
+                            % to account for that here.
 
 % Set parameters based on gradient parameters
 switch gradID
@@ -51,6 +56,11 @@ switch gradID
         params.Gmax = 850; % mT/m. Don't go right to max because of gradient duty cycle issues
         params.Smax = 850/risetime*1000; % mT/m/ms. Not using actual hardware Gmax to be slightly conservative
         params.tsep = 7; % ms
+    case 'xmr'
+        risetime = 185*1.05; % us
+        params.Gmax = 375; % mT/m. Don't go right to max because of gradient duty cycle issues
+        params.Smax = 375/risetime*1000; % mT/m/ms. Not using actual hardware Gmax (450) to be slightly conservative
+        params.tsep = 7; % ms
     otherwise
         error('Unknown scannerID')
 end
@@ -59,9 +69,21 @@ end
 if ~exist("optIn","var")
     optIn = [];
 end
+if isfield(optIn,"staticSTE") && ~isempty(optIn.staticSTE)
+    params.staticSTE = optIn.staticSTE;
+    if params.staticSTE
+        params.brank3Scale = 'single';
+    end
+end
 if isfield(optIn,"refGrad") && ~isempty(optIn.refgrad)
     %NOTE: refgrad NOT recommended, since the paravision pulse sequence now rotates STE waveforms
     params.refgrad = optIn.refgrad;
+end
+if isfield(optIn,"steTypef0") && ~isempty(optIn.steTypef0)
+    if (optIn.steTypef0==1) && (~params.staticSTE)
+        warning('steTypef0==1 NOT recommended, since the paravision pulse sequence now rotates STE waveforms');
+    end
+    params.steTypef0 = optIn.steTypef0;
 end
 if isfield(optIn,"Gmax") && ~isempty(optIn.Gmax)
     params.Gmax = optIn.Gmax;
@@ -78,10 +100,6 @@ end
 if isempty(filename)
     filename = 'test';
 end
-
-% The paravision pulse sequence rotates STE (brank=3) encodings, so we need
-% to account for that here.
-params.brank3Scale = 'net'; 
 
 % Set ogse types
 OGSEtypes = (freqs >= 0);
@@ -170,6 +188,10 @@ for n=1:length(freqs)
     % Compute direction table
     for nd = 1:length(dirs{n})
         dirOut_a = genDir(dirs{n}(nd)); % Normalized to 1
+        if params.staticSTE
+            % Overwrite the directions with the single direction
+            dirOut_a = repmat([0 0 1],dirs{n}(nd),1);
+        end
         dirScale_a = repmat(sqrt(bvals{n}(nd)/mb), dirs{n}(nd), 1);
         dirScale_b = shapeScale(n)*dirScale_a; % this is scaling the psd does, because the waveforms are normalized
         dirOut = cat(1,dirOut,[dirOut_a, dirScale_b, repmat(n,dirs{n}(nd),1)]);
