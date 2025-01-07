@@ -228,10 +228,10 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
   % Set output
   out.GAll = G;
   out.Ghalves = Ghalves;
-  if (sum(out.Ghalves{1}(1,:)) + sum(out.Ghalves{1}(end,:))) > 0
+  if (sum(abs(out.Ghalves{1}(1,:))) + sum(abs(out.Ghalves{1}(end,:)))) > 0
       warning('Non-zero gradient value at beginning or end of waveform half 1')
   end
-  if ~isempty(out.Ghalves{2}) && (sum(out.Ghalves{2}(1,:)) + sum(out.Ghalves{2}(end,:))) > 0
+  if ~isempty(out.Ghalves{2}) && (sum(abs(out.Ghalves{2}(1,:))) + sum(abs(out.Ghalves{2}(end,:)))) > 0
       warning('Non-zero gradient value at beginning or end of waveform half 2')
   end
   
@@ -272,7 +272,7 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
   out.concInfo = 'Conc grad provided as a matrix signifying direct and cross terms. Value is phase at 10 cm from isocenter on a 3T MRI.';
   
   if ~params.quiet && any(out.conc(:) > pi/10)
-      warning('Large concomitant field term detected')
+      warning('Large concomitant field term detected. If only xy term, STRONGLY recommended to scan in axial.')
       disp(out.conc)
   end
   
@@ -361,6 +361,8 @@ function [G, Ghalf] = genIsoF0_cardiacInspired(nHalf,Nsep,Nramp,params)
     Gsl = [];
     NrefG = 0;
   end
+  nHalf0 = nHalf;
+  nHalf = nHalf-1; % enables forcing grads to zero 
   ta = floor(nHalf/2);
   GzEnds = makeTrap(nHalf,Nramp);
   GzMid = [zeros(Nsep/2-NrefG/2,1); Gsl; zeros(Nsep/2-NrefG/2,1)];
@@ -398,8 +400,8 @@ function [G, Ghalf] = genIsoF0_cardiacInspired(nHalf,Nsep,Nramp,params)
   kz = cumsum(Gz);
   Gx = Gx*sqrt(sum(kz.^2)/sum(kx.^2));
   % Finish building gradients
-  Ghalf{1} = [Gx(1:nHalf),Gy(1:nHalf),Gz(1:nHalf)];
-  Ghalf{2} = -[Gx(nHalf+Nsep+1:end),Gy(nHalf+Nsep+1:end),Gz(nHalf+Nsep+1:end)];
+  Ghalf{1} = [[Gx(1:nHalf),Gy(1:nHalf),Gz(1:nHalf)]; [0,0,0]];
+  Ghalf{2} = [-[Gx(nHalf+Nsep+1:end),Gy(nHalf+Nsep+1:end),Gz(nHalf+Nsep+1:end)]; [0,0,0]];
   %G = [Ghalf{1}; zeros(Nsep,3); -Ghalf{2}];
   G = [Gx, Gy, Gz];
   % Function for fsolve above

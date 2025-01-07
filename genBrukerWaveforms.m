@@ -75,6 +75,13 @@ if isfield(optIn,"staticSTE") && ~isempty(optIn.staticSTE)
         params.brank3Scale = 'single';
     end
 end
+if isfield(optIn,"OGSEtype") && ~isempty(optIn.OGSEtype)
+    % 0: standard. 1: frequency tuned bipolar (default)
+    % same size as "freqs" input
+    OGSEtypes = optIn.OGSEtypes;
+else
+    OGSEtypes = (freqs >= 0);
+end
 if isfield(optIn,"refGrad") && ~isempty(optIn.refgrad)
     %NOTE: refgrad NOT recommended, since the paravision pulse sequence now rotates STE waveforms
     params.refgrad = optIn.refgrad;
@@ -102,7 +109,6 @@ if isempty(filename)
 end
 
 % Set ogse types
-OGSEtypes = (freqs >= 0);
 freqs = abs(freqs);
 
 % Find dirfact
@@ -114,16 +120,18 @@ for n = 1:length(freqs)
     ND = ND + sum(dirs{n});
     % Account for efficient direction schemes
     for ind=1:length(dirs{n})
-        if (dirs{n}(ind) == 10) || (dirs{n}(ind) == 6)
-            dirFact = min(dirFact,sqrt(2));
-        elseif dirs{n}(ind) == 4
-            dirFact = min(dirFact,sqrt(3));
-        else
-            dirFact = 1;
+        if bvals{n}(ind) > 5
+            if (dirs{n}(ind) == 10) || (dirs{n}(ind) == 6)
+                dirFact = min(dirFact,sqrt(2));
+            elseif dirs{n}(ind) == 4
+                dirFact = min(dirFact,sqrt(3));
+            else
+                dirFact = 1;
+            end
         end
         if any(branks > 1)
             if dirFact > 1
-                warning('On paravision 360 pulse sequence, can not mix brank>1 with efficient dir schemes')
+                %warning('On paravision 360 pulse sequence, can not mix brank>1 with efficient dir schemes')
                 dirFact = 1;
             end
         end

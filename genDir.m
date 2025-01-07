@@ -57,7 +57,7 @@ function dirs = genDir(ndir)
             -1 0 0];
     case 1
         % should only be done if b=0
-        dirs = [1 0 0];
+        dirs = [1, 1, 1]/sqrt(3); %  Chosen to be compatible with efficient direction schemes
     otherwise
         % Starting guess is spiral phylotaxis. See https://doi.org/10.1002/mrm.22898
         thetx0 = pi/2*sqrt((0:ndir-1)/ndir); 
