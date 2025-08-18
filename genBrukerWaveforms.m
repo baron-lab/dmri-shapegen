@@ -1,4 +1,4 @@
-function waveforms = genBrukerWaveforms(filename,freqs, branks, bvals, dirs, gradID,optIn)
+function [waveforms, shapeNumber] = genBrukerWaveforms(filename,freqs, branks, bvals, dirs, gradID,optIn)
 % 
 % freqs: use a pos value for freq tuned bipolar and a neg value for
 % standard OGSE.
@@ -60,6 +60,11 @@ switch gradID
         risetime = 185*1.05; % us
         params.Gmax = 375; % mT/m. Don't go right to max because of gradient duty cycle issues
         params.Smax = 375/risetime*1000; % mT/m/ms. Not using actual hardware Gmax (450) to be slightly conservative
+    case '15insert'
+        % Bruker 15.2 T with gradient insert
+        risetime = 150*1.05; % us
+        params.Gmax = 1000; % mT/m. Don't go right to max because of gradient duty cycle issues
+        params.Smax = params.Gmax/risetime*1000; % mT/m/ms. Not using actual hardware Gmax to be slightly conservative
         params.tsep = 7; % ms
     otherwise
         error('Unknown scannerID')
@@ -243,7 +248,7 @@ fprintf(fid, '[directions=%d]\n', size(dirOut,1));
 fprintf(fid, 'CoordinateSystem = xyz\n');
 fprintf(fid, 'Normalisation = unity\n');
 for n=1:size(dirOut,1)
-    fprintf( fid, 'Vector[%d] = ( %.5f, %.5f, %.5f, %.5f, %d )\n', n, dirOut(n,1), dirOut(n,2), dirOut(n,3), dirOut(n,4), round(dirOut(n,5)) );
+    fprintf( fid, 'Vector[%d] = ( %.5f, %.5f, %.5f, %.5f, %d )\n', n, dirOut(n,1), dirOut(n,2), dirOut(n,3), dirOut(n,4), int32(dirOut(n,5)) );
 end
 fclose(fid);
 
@@ -255,5 +260,8 @@ if dirFact > 1
 end
 fprintf('gradient time is %.2f ms.\n', gtime)
 fprintf('params.Gmax = %f; actual Gmax = %f\n', params.Gmax, max(gMaxAll))
+
+% rrios: Added this variable to easily identify the shape number in matlab for direction vector
+shapeNumber = int32(dirOut(:,5));
 
 end
