@@ -60,6 +60,7 @@ switch gradID
         risetime = 185*1.05; % us
         params.Gmax = 375; % mT/m. Don't go right to max because of gradient duty cycle issues
         params.Smax = 375/risetime*1000; % mT/m/ms. Not using actual hardware Gmax (450) to be slightly conservative
+        params.tsep = 7; % ms
     case '15insert'
         % Bruker 15.2 T with gradient insert
         risetime = 150*1.05; % us
