@@ -213,13 +213,13 @@ for n=1:length(freqs)
             end
         else
                 dirOut_a = genDir(dirs{n}(nd),0,0);
-            end
+        end
         dirScale_a = repmat(sqrt(bvals{n}(nd)/mb), dirs{n}(nd), 1);
         dirScale_b = shapeScale(n)*dirScale_a; % this is scaling the psd does, because the waveforms are normalized
         dirOut = cat(1,dirOut,[dirOut_a, dirScale_b, repmat(n,dirs{n}(nd),1)]);
         % Compute gradient duty cycle factor
         dutyScl = cat(1,dutyScl,sum(abs(waveforms{n}.GAll(:)))*dirScale_a);
-        end
+    end
     % Check for scaling issues
     if optIn.EulAng == 0
         dirmax = max(max(abs(dirOut(:,1:3))));
