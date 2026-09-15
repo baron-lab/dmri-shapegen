@@ -23,9 +23,9 @@ function saveBrukerWaveform(filename,G,dt,sep)
 
     % Normalize
     if iscell(G)
-      if (size(G{1},1) ~= size(G{2},1)) || (length(G) > 2)
-        error('G improperly defined')
-      end
+      %if (size(G{1},1) ~= size(G{2},1)) || (length(G) > 2)
+      %  error('G improperly defined')
+      %end
       maxG = max(max(abs(G{1}(:))), max(abs(G{2}(:))));
       nG = size(G{1},1);
       G{1} = G{1}./maxG;
