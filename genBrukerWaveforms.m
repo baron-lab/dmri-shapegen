@@ -53,8 +53,8 @@ switch gradID
     case '9insert'
         % Bruker 9.4 T with gradient insert
         risetime = 150*1.05; % us
-        params.Gmax = 850; % mT/m. Don't go right to max because of gradient duty cycle issues
-        params.Smax = 850/risetime*1000; % mT/m/ms. Not using actual hardware Gmax to be slightly conservative
+        params.Gmax = 950; % mT/m. Don't go right to max because of gradient duty cycle issues
+        params.Smax = 950/risetime*1000; % mT/m/ms. Not using actual hardware Gmax to be slightly conservative
         params.tsep = 7; % ms
     case 'xmr'
         risetime = 185*1.05; % us
@@ -81,8 +81,8 @@ if isfield(optIn,"staticSTE") && ~isempty(optIn.staticSTE)
         params.brank3Scale = 'single';
     end
 end
-if isfield(optIn,"OGSEtype") && ~isempty(optIn.OGSEtype)
-    % 0: standard. 1: frequency tuned bipolar (default)
+if isfield(optIn,"OGSEtypes") && ~isempty(optIn.OGSEtypes)
+    % 0: standard. 1: frequency tuned bipolar (default). 2: OGSE with 0 Hz component
     % same size as "freqs" input
     OGSEtypes = optIn.OGSEtypes;
 else
@@ -115,7 +115,7 @@ if isempty(filename)
 end
 
 % Set ogse types
-freqs = abs(freqs);
+freqs = abs(freqs); 
 
 % Find dirfact
 fprintf('WARNING: TODO: make pulse sequence able to handle efficient schemes for OGSE while allowing\n  non-efficient for PGSE; then make this code only check max b shell,\n  and then later look for middle b-shells getting scaled too high\n')
@@ -151,24 +151,27 @@ end
 freqsNon0 = freqs(freqs>0);
 gtimeAll = zeros(length(freqs),1);
 for n = 1:length(freqs)
-    % Account for efficient direction schemes
-    mb = max(bvals{n});
-    % Determine which frequency case we're dealing with
-    if (freqs(n) > 0)
-        % if min(freqsNon0) == freqs(n)
-        %     % Lowest non-zero freq
-        %     params.freqSearchMode = 0;
-        % else
-        %     % Skip higher frequencies, since design strategy is to not 
-        %     % limit TE based on them.
-        %     continue;
-        % end
-        params.freqSearchMode = freqSearchAll(n);
+    if OGSEtypes(n) < 2
+        % Account for efficient direction schemes
+        mb = max(bvals{n});
+        % Determine which frequency case we're dealing with
+        if (freqs(n) > 0)
+            % if min(freqsNon0) == freqs(n)
+            %     % Lowest non-zero freq
+            %     params.freqSearchMode = 0;
+            % else
+            %     % Skip higher frequencies, since design strategy is to not 
+            %     % limit TE based on them.
+            %     continue;
+            % end
+            params.freqSearchMode = freqSearchAll(n);
+        end
+        params.OGSEtype = OGSEtypes(n);
+        out = genDiffGradWaveforms([],mb,branks(n),freqs(n),dirFact,params);
+        gtimeAll(n) = length(out.Ghalves{1})*out.params.dt;
     end
-    params.OGSEtype = OGSEtypes(n);
-    out = genDiffGradWaveforms([],mb,branks(n),freqs(n),dirFact,params);
-    gtimeAll(n) = length(out.Ghalves{1})*out.params.dt;
 end
+
 
 % Build all waveforms using longest TE
 [gtime, gtimeInd] = max(gtimeAll);
@@ -187,7 +190,7 @@ for n=1:length(freqs)
     waveforms{n} = genDiffGradWaveforms(gtime,mb,branks(n),freqs(n),dirFact,params);
     gMaxAll(n) = max(sqrt(sum(waveforms{n}.GAll.^2,2)));
     % Save waveform to file
-    fname_a = sprintf('%s_shape%d_%dus_rank%d_freq%d', filename, n, round(gtime*1000), branks(n), (freqs(n)>0)*round(waveforms{n}.freqCentroid));
+    fname_a = sprintf('%s_shape%d_%dus_rank%d_freq%d', filename, n, round(gtime*1000), branks(n), (freqs(n)>0)*round(mean(waveforms{n}.freqCentroid)));
     if isempty(waveforms{n}.Ghalves{2})
         saveBrukerWaveform(fname_a,waveforms{n}.Ghalves{1},waveforms{n}.params.dt/1000,params.tsep/1000);
     else
@@ -201,41 +204,65 @@ for n=1:length(freqs)
     mb = max(bvals{n});
     % Compute direction table
     for nd = 1:length(dirs{n})
-        dirOut_a = genDir(dirs{n}(nd)); % Normalized to 1
-        if params.staticSTE
-            % Overwrite the directions with the single direction
-            dirOut_a = repmat([0 0 1],dirs{n}(nd),1);
+        % optIn.EulAng specifies whether optimization/output is in terms of dirvec or euler angles
+        if optIn.EulAng == 1
+            if branks(n) > 1.5 
+                dirOut_a = genDir(dirs{n}(nd),1,1);
+            else
+                dirOut_a = genDir(dirs{n}(nd),1,0);
+            end
+        else
+            dirOut_a = genDir(dirs{n}(nd),0,0);
         end
         dirScale_a = repmat(sqrt(bvals{n}(nd)/mb), dirs{n}(nd), 1);
         dirScale_b = shapeScale(n)*dirScale_a; % this is scaling the psd does, because the waveforms are normalized
         dirOut = cat(1,dirOut,[dirOut_a, dirScale_b, repmat(n,dirs{n}(nd),1)]);
         % Compute gradient duty cycle factor
         dutyScl = cat(1,dutyScl,sum(abs(waveforms{n}.GAll(:)))*dirScale_a);
-    end
+        end
     % Check for scaling issues
-    dirmax = max(max(abs(dirOut(:,1:3))));
-    if abs(1/dirmax - dirFact) > 0.05
-        error('dirFact mismatch. Possible that innefficient dir scheme used for a b-shell close to the max b')
+    if optIn.EulAng == 0
+        dirmax = max(max(abs(dirOut(:,1:3))));
+        if abs(1/dirmax - dirFact) > 0.05
+            error('dirFact mismatch. Possible that innefficient dir scheme used for a b-shell close to the max b')
+        end
     end
+
     % Report values to user
-    if freqs(n) == 0
-        freqOut = 0;
+    if branks(n) < 3
+        fprintf('Shape %d: bmax = %f, freq centroid = %.1f, brank = %f\n', n, trace(waveforms{n}.bmat),...
+        waveforms{n}.freqCentroid, rank(waveforms{n}.bmat,trace(waveforms{n}.bmat)/6))
     else
-        freqOut = mean(waveforms{n}.freqCentroid);
+        fprintf('Shape %d: bmax = %f, freq centroid = [%.1f, %.1f, %.1f], brank = %f\n', n, trace(waveforms{n}.bmat),...
+        waveforms{n}.freqCentroid, rank(waveforms{n}.bmat,trace(waveforms{n}.bmat)/6))
     end
-    fprintf('Shape %d: bmax = %f, freq centroid = %.1f, brank = %f\n', n, trace(waveforms{n}.bmat),...
-        freqOut, rank(waveforms{n}.bmat,trace(waveforms{n}.bmat)/6))
 end
 % Error checking
-if size(dirOut,1)~=ND
-    error('Number of directions mismatch');
-end
 if any(dirOut(:,4)>1)
     error('Gradient scaling > 1 detected')
 end
 
 % Reorder directions to distribute gradient duty cycle
 dirOut = sortDirs(dirOut,dutyScl);
+
+% Figure to show interleaving for QA
+volumes = 1:size(dirOut,1); DutyCycle   = dirOut(:,4); DiffShapes  = dirOut(:,5);
+
+figure
+hold on
+h = gscatter(volumes, DutyCycle, categorical(DiffShapes), 'rgbcm', 'o^sdp', 8, 'filled');
+
+% Build legend labels manually
+numShapes = numel(unique(DiffShapes));
+legendLabels = arrayfun(@(x) sprintf('Shape %d', x), 1:numShapes, 'UniformOutput', false);
+
+legend(h, legendLabels, 'Location','bestoutside');
+xlabel('Volume index'); ylabel('Duty cycle (b-value)');
+title('Diffusion acquisition scheme'); grid on;
+
+% Added this variable to easily identify the shape number in matlab for direction vector
+shapeNumber = int32(dirOut(:,5));
+save(sprintf('%s_shapeinds_%dus.mat',filename,round(gtime*1000)),'shapeNumber');
 
 % Save directions file
 if length(filename)>3 && strcmp(filename(end-3:end), '.dat')
@@ -249,7 +276,7 @@ fprintf(fid, '[directions=%d]\n', size(dirOut,1));
 fprintf(fid, 'CoordinateSystem = xyz\n');
 fprintf(fid, 'Normalisation = unity\n');
 for n=1:size(dirOut,1)
-    fprintf( fid, 'Vector[%d] = ( %.5f, %.5f, %.5f, %.5f, %d )\n', n, dirOut(n,1), dirOut(n,2), dirOut(n,3), dirOut(n,4), int32(dirOut(n,5)) );
+    fprintf( fid, 'Vector[%d] = ( %.5f, %.5f, %.5f, %.5f, %d )\n', n, dirOut(n,1), dirOut(n,2), dirOut(n,3), dirOut(n,4), round(dirOut(n,5)) );
 end
 fclose(fid);
 
@@ -261,8 +288,6 @@ if dirFact > 1
 end
 fprintf('gradient time is %.2f ms.\n', gtime)
 fprintf('params.Gmax = %f; actual Gmax = %f\n', params.Gmax, max(gMaxAll))
-
-% rrios: Added this variable to easily identify the shape number in matlab for direction vector
+% Added this variable to easily identify the shape number in matlab for direction vector
 shapeNumber = int32(dirOut(:,5));
-
 end
