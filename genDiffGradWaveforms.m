@@ -21,7 +21,10 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
 %   Smax = max net slew (T/m/s = mT/m/ms)
 %   dt   = discretization time (ms)
 %   OGSEtype = OGSE waveform type. 
-%              0 = standard; 1 = frequency-tuned bipolar (default)
+%              0 = standard
+%              1 = frequency-tuned bipolar (default)
+%              2 = Normal OGSE with increased 0Hz component to minimize
+%              gradient duration
 %   steTypef0 = spherical tensor encoding method for freq = 0
 %      0: rotated trapezoidal QMAS (currently implemented on 3T and 7T). 
 %	      - no gradient moment cross terms, so channels can be permuted. May be useful for averaging out diffusion time anisotropy
@@ -54,9 +57,6 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
   out.params = params;
 
   % Error checking
-  if (freq > 0) && (brank > 2)
-      error('freq > 0 and brank > 2 are not compatible.')
-  end
   if freq>0 && freq<10 
       warning('non-zero freq < 10 Hz. Very small requested frequency will lead to massive TE')
   end
@@ -104,10 +104,12 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
           % Linear tensor encoding (LTE)
           if freq > 0
               for n=0:tryAddExtraPeriods
-                  if params.OGSEtype > 0.5
-                      [G, Ghalves] = genFTB(Nramp, Nsep, freq, dt, Nextra);
-                  else
+                  if params.OGSEtype == 0
                       [G, Ghalves] = genOGSE(Nramp, Nsep, freq, dt, Nextra);
+                  elseif params.OGSEtype == 1
+                      [G, Ghalves] = genFTB(Nramp, Nsep, freq, dt, Nextra);
+                  else 
+                      [G, Ghalves] = genFreqLTE(Nramp, Nsep, freq, dt, gtime);
                   end
                   if n==0 && tryAddExtraPeriods
                       % Fill up requested time with extra periods if we can
@@ -138,7 +140,8 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
                       [G, Ghalves] = genIsoF0_spectIso(ceil(gtime/dt),Nsep,Nramp);
               end
           else
-              error('TODO: code STE for freq > 0')
+              [~, basewf] = genOGSE(Nramp, Nsep, freq, dt, Nextra);
+              [G, Ghalves] = genSTE_SpecIsotropic(basewf, Nsep, dt);
           end
           if strcmp(params.brank3Scale,'net')
               % Scale so that rotations do not cause gradient overshoots
@@ -263,7 +266,7 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
   end
   
   % Conc grad terms
-  cfac = 2*pi*42.576*0.1^2/(2*3)*dt/1000; % leads to conc factor roughly equaling phase at 10 cm from isocenter for a 3T magnet
+  cfac = 2*pi*42.576*0.008^2/(2*15.2)*dt/1000; % leads to conc factor roughly equaling phase at 0.8 cm from isocenter for a 15.2T magnet
   if ~isempty(Ghalves{2})
       out.conc = cfac*abs(Ghalves{2}.'*Ghalves{2} - (-Ghalves{1}.')*(-Ghalves{1}));
   else
@@ -277,8 +280,6 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
   end
   
 end
-
-
 
 
 
@@ -430,6 +431,95 @@ function [G, Ghalf] = genIsoF0_spectIso(nHalf,Nsep,Nramp)
   G = [Ghalf{1}; zeros(Nsep,3); -Ghalf{2}];
 end
 
+function [Gopt, Ghalves, shift] = genSTE_SpecIsotropic(basewf, Nsep, dt)
+
+% Normalize
+Ghalf = basewf{1} ./ max(basewf{1});
+
+firstNZ = find(Ghalf ~= 0, 1, 'first');
+shift   = find(Ghalf == 0 & (1:numel(Ghalf))' > firstNZ, 1, 'first');
+
+pad = zeros(shift,1); sep = zeros(Nsep,1);
+
+% Construct base waveforms
+Gx_half1 = [pad; Ghalf];
+Gx_half2 = [Ghalf; pad];
+
+Gx_base = [Gx_half1; sep; Gx_half2];
+Gy_base = [Ghalf; pad; sep; pad; Ghalf];
+Gz_base = [Ghalf; pad; sep; pad; -Ghalf];
+
+% Modulation masks
+mask_x = makeMask(Gx_base);
+mask_y = makeMask(Gy_base);
+
+idx_x = find(mask_x > 0.05);
+idx_y = find(mask_y > 0.05);
+
+Nx = numel(idx_x); Ny = numel(idx_y);
+
+% Optimize
+x0 = ones(Nx + Ny,1);
+opts = optimoptions('fminunc','Display','off','Algorithm','quasi-newton','MaxIterations',300);
+x_opt = fminunc(@costfun, x0, opts);
+
+% Apply modulation
+[Gx_mod, Gy_mod] = applyModulation(x_opt);
+Gz_mod = Gz_base;
+
+% Ensure each gradient will contribute the same b-value
+bz = calcb(-Gz_mod, dt);
+
+Gx_mod = Gx_mod * sqrt(bz / calcb(-Gx_mod, dt));
+Gy_mod = Gy_mod * sqrt(bz / calcb(-Gy_mod, dt));
+
+% Enforce max amplitude <= 1
+scale = min(1, 1/max(abs([Gx_mod; Gy_mod; Gz_mod])));
+
+Gx_mod = scale * Gx_mod;
+Gy_mod = scale * Gy_mod;
+Gz_mod = scale * Gz_mod;
+
+Gopt = [Gx_mod, Gy_mod, Gz_mod];
+
+% Create Ghalves for waveform file
+Gsep = length(Gx_half1) + Nsep + 1;
+
+Ghalves{1} = Gopt(1:length(Gx_half1), :);
+Ghalves{2} = -Gopt(Gsep:end, :);
+
+    function [Gx, Gy] = applyModulation(x)
+        mx = ones(size(Gx_base));
+        my = ones(size(Gy_base));
+        mx(idx_x) = x(1:Nx);
+        my(idx_y) = x(Nx+1:end);
+        Gx = Gx_base .* (1 + (mx - 1).*mask_x);
+        Gy = Gy_base .* (1 + (my - 1).*mask_y);
+    end
+
+    function c = costfun(x)
+        [Gx, Gy] = applyModulation(x);
+
+        kx = cumsum(Gx);
+        ky = cumsum(Gy);
+        kz = cumsum(Gz_base);
+
+        ctxy = sum(kx .* ky);
+        ctxz = sum(kx .* kz);
+        ctyz = sum(ky .* kz);
+
+        penalty = 1e11 * (kx(end)^2 + ky(end)^2 + kz(end)^2 );
+        c = ctxy^2 + ctxz^2 + ctyz^2 + penalty;
+    end
+
+    function m = makeMask(G)
+        win = gausswin(21);
+        win = win / max(win);
+        m = conv(double(abs(G) > 1e-4), win, 'same');
+        m = max(m, 0.05);
+    end
+end
+
 function params = setDefaults(params)
   if (~isfield(params,'freqSearchMode')) || isempty(params.freqSearchMode)
     % To achieve desired b-value for OGSE/FTB, when b-value is too low for single period, the algorithm will:
@@ -561,4 +651,55 @@ function trap = makeTrap(ntotal,nramp)
     error('Requested trap too short')
   end
   trap = [ramp1; ones(ntotal-2*nramp,1); ramp2];
+end
+
+
+function [G, Ghalves] = genFreqLTE(Nramp, Nsep, freq, dt, gtime)
+
+% Prelminaries
+Nside = round(gtime/dt);
+
+% Try lowest possible frequency: PGSE
+trap1 = makeTrap(Nside,Nramp);
+G = [trap1; zeros(Nsep,1); -trap1; 0];
+centMin = getCentroid(G,dt);
+if centMin > freq
+    error('requested centroid impossible. Requested = %.1f. Minimum = %.1f\n', ...
+        centroidIn, centMin)
+end
+
+% Increase frequency, checking if we've gotten to the max
+centValPre = centMin;
+for N1 = 2*Nramp:(Nside-2*Nramp-1)
+    trap1 = makeTrap(N1,Nramp);
+    trap2 = makeTrap(Nside-N1,Nramp);
+    G = [-trap1; trap2; zeros(Nsep,1); -trap2; trap1; 0];
+    [centVal, specPower, specFreqs]  = getCentroid(G,dt);
+    if centVal >= freq
+        % figure; plot(specFreqs, specPower);
+        break;
+    end
+    if centVal < centValPre
+        error('requested centroid impossible. Requested = %.1f. Maximum = %.1f\n', ...
+        freq, centValPre)
+    end
+    centValPre = centVal;
+end
+
+% Prepare output
+Ghalves = {[-trap1; trap2; 0], [trap2; -trap1; 0]};
+
+end
+
+function [fCent, specPower, specFreqs] = getCentroid(G,dt)
+    specPower = fftshift(fft(cumsum(G)*dt,10*size(G,1)));
+    specPower = specPower.*conj(specPower);
+    specFreqs = linspace(-1000/dt/2,1000/dt/2, size(specPower,1)+1);
+    specFreqs = specFreqs(1:end-1).';
+    inds = abs(specFreqs) < 1000;
+    specPower = specPower(inds,:);
+    specFreqs = specFreqs(inds);
+    indsPos = specFreqs>0;
+    fCent = sum(specPower(indsPos,:).*specFreqs(indsPos),1)./...
+        sum(specPower(indsPos,:),1);
 end
