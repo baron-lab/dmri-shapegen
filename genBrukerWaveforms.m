@@ -212,8 +212,8 @@ for n=1:length(freqs)
                 dirOut_a = genDir(dirs{n}(nd),1,0);
             end
         else
-            dirOut_a = genDir(dirs{n}(nd),0,0);
-        end
+                dirOut_a = genDir(dirs{n}(nd),0,0);
+            end
         dirScale_a = repmat(sqrt(bvals{n}(nd)/mb), dirs{n}(nd), 1);
         dirScale_b = shapeScale(n)*dirScale_a; % this is scaling the psd does, because the waveforms are normalized
         dirOut = cat(1,dirOut,[dirOut_a, dirScale_b, repmat(n,dirs{n}(nd),1)]);
