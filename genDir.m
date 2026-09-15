@@ -1,5 +1,4 @@
-function dirs = genDir(ndir)
-    % All directions are normalized to 1
+function dirs = genDir(ndir, Euler, STE)
     switch ndir
     case 10
         % optimal 6 dir for generating high b, plus scaled tetrahedral
@@ -59,51 +58,141 @@ function dirs = genDir(ndir)
         % should only be done if b=0
         dirs = [1, 1, 1]/sqrt(3); %  Chosen to be compatible with efficient direction schemes
     otherwise
-        % Starting guess is spiral phylotaxis. See https://doi.org/10.1002/mrm.22898
-        thetx0 = pi/2*sqrt((0:ndir-1)/ndir); 
-        phix0 = 0:2.4:2.4*ndir-1.2;
-        x0 = [phix0', thetx0'];
-        C0 = estaticCost(x0(2:end,:));
-        %figure; dirsPlot = toCart(x0); plot3(dirsPlot(:,1),dirsPlot(:,2),dirsPlot(:,3),'.');
-        %figure; dirsPlot = toCart(x0); dirsPlot = [dirsPlot; -dirsPlot]; plot3(dirsPlot(:,1),dirsPlot(:,2),dirsPlot(:,3),'.');
-        if ndir <= 60
-            % Refine initial guess via electrostatic repulsion
-            options = optimoptions('fminunc','Display','notify');
-            x = fminunc(@(x) estaticCost(x),x0(2:end,:),options);
-            Cout = estaticCost(x(2:end,:));
+        % For LTE (and STE wout Euler), dirs optimized to cover full
+        % sphere (SO2)
+        % For STE with Euler, dirs optimized based on SO3  
+        % Both optimizations from https://doi.org/10.1002/mrm.70489
+        if STE == 1 && Euler == 1
+            [t, x, y, z]  = isotropic_SO3(ndir, 'electro');
+            dirs = QuatToEulerZYX(t, x, y, z);
         else
-            % Gains from optimization over spiral phylotaxis are negligible
-            % for many directions
-            x = x0;
-        end
-        dirs = toCart([[0,0];x]);
-        figure; dirsPlot = [-dirs;dirs]; plot3(dirsPlot(:,1),dirsPlot(:,2),dirsPlot(:,3),'.');
-    end
-    dirs = dirs/max(sqrt(sum(dirs.^2,2)));
-
-    % dirsPlot = [-dirs;dirs];
-    % figure; plot3(dirsPlot(:,1),dirsPlot(:,2),dirsPlot(:,3),'.')
-end
-
-function C = estaticCost(phiThet)
-    % use spherical coordinates to define directions. Only phi and theta
-    % required. We also fix a direction at [0 0] to make convergence more
-    % stable.
-    phiThet = [[0 0]; phiThet];
-    pos = toCart(phiThet);
-    pos = [-pos;pos];
-    C = 0;
-    for n=1:size(pos,1)
-        for m=n+1:size(pos,1)
-            C = C + 1/sum((pos(n,:) - pos(m,:)).^2);
+            [dirs,~] = isotropic_S2(ndir,'electro',[],[],[]);
+            dirs(2:2:end,:) = -dirs(2:2:end,:); % Negate odd vecs to cover full sphere
         end
     end
-    C = C/size(pos,1)^2/1000;
+
+    %Normalize if using dirvec
+    if STE ~= 1 || Euler ~= 1
+        dirs = dirs/max(sqrt(sum(dirs.^2,2)));
+    end
+
+    % If output is Euler angles, convert dirvec
+    if Euler == 1 && [STE == 0 || length(dirs) < 11]
+        R_dirvec = DirVecs2RotMats(dirs);
+        dirs = RotMatToEulerZYX(R_dirvec);
+    end
+
+    % Plot rotations for QA
+    E = eye(3);
+    v  = zeros(ndir,3,3);
+
+    if ndir > 9
+        if Euler == 1
+            for i=1:ndir
+                R = Eul2RotMat(dirs(i,1), dirs(i,2), dirs(i,3));
+                v(i,:,:) = R * E;
+            end
+        else
+            v = DirVecs2RotMats(dirs);
+        end
+        plotAndAnalyze(squeeze(v),STE);
+    end
 end
 
-function pos = toCart(phiThet)
-    pos = sin(phiThet(:,2));
-    pos = [pos.*cos(phiThet(:,1)),pos.*sin(phiThet(:,1)),cos(phiThet(:,2))];
+function eul = QuatToEulerZYX(t,x,y,z)
+    % Ensure inputs are column vectors
+    t = t(:); x = x(:); y = y(:); z = z(:);
+    % Compute Euler angles
+    yaw   = atan2(2*(t.*z + x.*y), 1 - 2*(y.^2 + z.^2)); % Z axis
+    pitch = asin(2*(t.*y - z.*x));                     % Y axis
+    roll  = atan2(2*(t.*x + y.*z), 1 - 2*(x.^2 + y.^2)); % X axis
+    eul = [yaw, pitch, roll];  % In radians
 end
 
+function R_all = DirVecs2RotMats(D)
+% D: N x 3 matrix of direction vectors
+% R_all: N x 3 x 3 rotation matrices
 
+    N = size(D,1);
+    R_all = zeros(N,3,3);
+
+    z = [1;0;0];
+
+    for i = 1:N
+        d = D(i,:).';
+        d = d / norm(d);
+        % Rodrigues rotation from z → d
+        v = cross(z, d);
+        s = norm(v);
+        c = dot(z, d);
+        vx = [   0   -v(3)  v(2);
+               v(3)   0   -v(1);
+              -v(2)  v(1)   0   ];
+        if s == 0
+            % d is parallel or anti-parallel to z
+            if c > 0
+                R = eye(3);               % no rotation needed
+            else
+                R = diag([1 -1 -1]);      % 180° rotation around x-axis
+            end
+        else
+            R = eye(3) + vx + vx*vx*((1 - c)/(s^2));
+        end
+        R_all(i,:,:) = R;
+    end
+end
+
+function Angles = RotMatToEulerZYX(R_all)
+% R_all: N x 3 x 3 rotation matrices
+% yaw, pitch, roll: N x 1 vectors (ZYX convention)
+%
+% R = Rz(yaw) * Ry(pitch) * Rx(roll)
+    N = size(R_all,1);
+    yaw   = zeros(N,1);
+    pitch = zeros(N,1);
+    roll  = zeros(N,1);
+    for i = 1:N
+        R = squeeze(R_all(i,:,:));
+
+        % Optional normalization to reduce drift
+        R = R ./ norm(R(1,:));
+
+        % ZYX extraction
+        pitch(i) = atan2(-R(3,1), sqrt(R(1,1)^2 + R(2,1)^2));
+        yaw(i)   = atan2(R(2,1),  R(1,1));
+        roll(i)  = atan2(R(3,2),  R(3,3));
+
+        Angles = [yaw,pitch,roll];
+    end
+end
+
+function R = Eul2RotMat(yaw,pitch,roll)
+    cy=cos(yaw); sy=sin(yaw);
+    cp=cos(pitch); sp=sin(pitch);
+    cr=cos(roll); sr=sin(roll);
+    R = [cy*cp, cy*sp*sr - sy*cr, cy*sp*cr + sy*sr;
+         sy*cp, sy*sp*sr + cy*cr, sy*sp*cr - cy*sr;
+         -sp,   cp*sr,            cp*cr];
+end
+
+function plotAndAnalyze(V, STE)
+    % V is N×3×3: rotated basis vectors
+    colors = {'r','g','b'}; labels = {};
+    figure; hold on; axis equal; grid on;
+    xlabel('X'); ylabel('Y'); zlabel('Z');
+    view(3); axis([-1 1 -1 1 -1 1]);
+    h = [];
+
+    if STE
+        kRange = 1:3;
+    else
+        kRange = 1;
+    end
+
+    for k = kRange
+        h(end+1) = scatter3(V(:,1,k), V(:,2,k), V(:,3,k), 36, colors{k}, 'filled');
+        eigVk = eig(cov(squeeze(V(:,:,k))));
+        labels{end+1} = sprintf('%c eig: [%.2f %.2f %.2f]','X'+(k-1),eigVk(1), eigVk(2), eigVk(3));
+    end
+    legend(h, labels, 'Location', 'best');
+end
