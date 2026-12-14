@@ -1,4 +1,4 @@
-function [waveforms, shapeNumber] = genBrukerWaveforms(filename,freqs, branks, bvals, dirs, gradID,optIn)
+function [waveforms, shapeNumber] = genBrukerWaveforms(filename,freqs, branks, bvals, dirs, gradID, optIn)
 % 
 % freqs: use a pos value for freq tuned bipolar and a neg value for
 % standard OGSE.
