@@ -20,37 +20,10 @@ function [waveforms, shapeNumber] = genBrukerWaveforms(filename, protocol, hardw
 %
 % hardware: preset name (see scannerPresets) or a struct with fields
 %   Gmax [mT/m], risetime [us] (or Smax [mT/m/ms]), tsep [ms].
+%
+% See example_genBrukerWaveforms.m for a full example.
 
-if nargin == 0
-    filename = [];
-    % Code for testing. 
-    if (1)
-        % Might be appropriate for ex vivo
-        % protocol.freqs   = [0,               35,              66];
-        % protocol.branks  = [1,               1,               1];
-        % protocol.bvals   = {[0, 2250, 4500], [2250, 4500], [2250, 4500]};
-        % protocol.dirs    = {[10, 10,    10],  [10,    10],  [10,    10]};
-        %
-        % DoD sequence
-        protocol.freqs   = [0,               57,              -119];
-        protocol.branks  = [1,               1,               1];
-        protocol.bvals   = {[0, 1000, 2450], [0, 1000, 2450],    [1000, 2450]};
-        protocol.dirs    = {[4, 10,   10],   [4, 10,   10],      [10,   10]};
-        %
-        % For testing efficient dir scheme vs DoD sequence
-        % protocol.freqSearchAll = [0 1 1];
-        % protocol.freqs   = [0,               -58,              -119];
-        % protocol.branks  = [1,               1,               1];
-        % protocol.bvals   = {[0, 1000, 2450], [1000, 2450],    [1000, 2450]};
-        % protocol.dirs    = {[6, 40,   40],   [40,   40],      [40,   40]};
-    else
-        protocol.freqs   = [0,               0];
-        protocol.branks  = [3,               1];
-        protocol.bvals   = {[4500],   [0, 2250, 4500]};
-        protocol.dirs    = {[30],     [6, 40,    40]}; 
-    end
-    hardware = '9insert';
-elseif nargin<3
+if nargin<3
     error('insufficient number of input arguments')
 end
 
