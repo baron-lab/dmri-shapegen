@@ -21,8 +21,15 @@ function [waveforms, shapeNumber] = genBrukerWaveforms(filename, protocol, hardw
 % hardware: preset name (see scannerPresets) or a struct with fields
 %   Gmax [mT/m], risetime [us] (or Smax [mT/m/ms]), tsep [ms].
 %
-% optIn: optional struct. Fields include EulAng, staticSTE, steTypef0, refGrad,
-%   and dirOpt (GFO cost function and hyperparameters, see genDir).
+% optIn: optional struct. Fields include
+%   EulAng    : 1 to write the direction table as Euler angles (rotations),
+%               0 for direction vectors (default)
+%   staticSTE : 1 to not rotate STE waveforms: STE rows of the direction table
+%               are the identity, and each gradient channel is scaled to Gmax
+%               independently. 0 (default): STE is rotated and scaled so the
+%               net gradient stays below Gmax for any rotation.
+%   steTypef0 : STE design for freq = 0 (see genDiffGradWaveforms)
+%   dirOpt    : direction set optimization options (see genDir)
 %
 % See example_genBrukerWaveforms.m for a full example.
 
@@ -37,8 +44,8 @@ bvals  = protocol.bvals;
 dirs   = protocol.dirs;
 
 % Set default parameters
-params.staticSTE = 0; % This makes it so STE is always along z, which is here for backwards
-                      % compatibility with paravision 6 & 7 version of sequence.
+params.staticSTE = 0; % 1: STE waveforms are not rotated (identity rows in the direction table),
+                      % so each channel can be scaled to Gmax independently.
 params.brank3Scale = 'net'; % The paravision pulse sequence rotates STE (brank=3) encodings, so we need
                             % to account for that here.
 
@@ -65,15 +72,17 @@ if isfield(protocol,"OGSEtypes") && ~isempty(protocol.OGSEtypes)
 else
     OGSEtypes = (freqs >= 0);
 end
-if isfield(optIn,"refGrad") && ~isempty(optIn.refgrad)
-    %NOTE: refgrad NOT recommended, since the paravision pulse sequence now rotates STE waveforms
-    params.refgrad = optIn.refgrad;
-end
 if isfield(optIn,"steTypef0") && ~isempty(optIn.steTypef0)
     if (optIn.steTypef0==1) && (~params.staticSTE)
         warning('steTypef0==1 NOT recommended, since the paravision pulse sequence now rotates STE waveforms');
     end
     params.steTypef0 = optIn.steTypef0;
+end
+if isfield(optIn,"EulAng") && ~isempty(optIn.EulAng)
+    % 1: direction table as Euler angles (rotations). 0: direction vectors (default)
+    EulAng = optIn.EulAng;
+else
+    EulAng = 0;
 end
 if isfield(optIn,"dirOpt")
     % GFO options for direction counts without a built-in table (see genDir)
@@ -94,10 +103,9 @@ end
 % GFO is only needed for STE with Euler angles (more than 1 direction), or
 % if dirOpt.costS2 is a GFO mode and a direction count has no built-in table
 builtinDirs = [1 2 3 4 6 9 10];
-useEul = isfield(optIn,"EulAng") && isequal(optIn.EulAng, 1);
 gfoS2 = isfield(dirOpt,"costS2") && ~isempty(dirOpt.costS2) && ~strcmp(dirOpt.costS2, 'builtin');
 for n = 1:length(dirs)
-    steRot = useEul && branks(n) > 1.5;
+    steRot = (EulAng == 1) && branks(n) > 1.5 && ~params.staticSTE;
     needGFO = (steRot && any(dirs{n} > 1)) || ...
               (~steRot && gfoS2 && any(~ismember(dirs{n}, builtinDirs)));
     if needGFO && exist('GFO_generateSet', 'file') ~= 2
@@ -171,7 +179,6 @@ end
 [gtime, gtimeInd] = max(gtimeAll);
 fprintf('Limiting case for gradient time: freq = %.1f, brank = %d\n', freqs(gtimeInd), branks(gtimeInd))
 gtime = gtime + 2*out.params.dt; % Avoid off by 1 errors
-params.freqSearchMode = freqSearchAll(n); % decrease freq instead of adding periods if b-value not achievable in gtime
 dirOut = [];
 dutyScl = [];
 waveforms = cell(length(freqs),1);
@@ -198,8 +205,15 @@ for n=1:length(freqs)
     mb = max(bvals{n});
     % Compute direction table
     for nd = 1:length(dirs{n})
-        % optIn.EulAng specifies whether optimization/output is in terms of dirvec or euler angles
-        if optIn.EulAng == 1
+        % EulAng specifies whether optimization/output is in terms of dirvec or euler angles
+        if params.staticSTE && branks(n) > 1.5
+            % Non-rotated STE: identity rotation for every row of this shape
+            if EulAng == 1
+                dirOut_a = zeros(dirs{n}(nd),3);           % Euler angles [0 0 0]
+            else
+                dirOut_a = repmat([1 0 0],dirs{n}(nd),1);  % waveform x-axis stays on x
+            end
+        elseif EulAng == 1
             if branks(n) > 1.5 
                 dirOut_a = genDir(dirs{n}(nd),1,1,dirOpt);
             else
@@ -215,7 +229,7 @@ for n=1:length(freqs)
         dutyScl = cat(1,dutyScl,sum(abs(waveforms{n}.GAll(:)))*dirScale_a);
     end
     % Check for scaling issues
-    if optIn.EulAng == 0
+    if EulAng == 0
         dirmax = max(max(abs(dirOut(:,1:3))));
         if abs(1/dirmax - dirFact) > 0.05
             error('dirFact mismatch. Possible that innefficient dir scheme used for a b-shell close to the max b')
