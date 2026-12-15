@@ -2,18 +2,20 @@ function [waveforms, volumes] = genBrukerWaveforms(filename, protocol, hardware,
 %
 % Outputs:
 % waveforms: cell array, one struct per shape (see genDiffGradWaveforms),
-%   plus fields brank and freq (Hz; 0 for PGSE, else mean frequency centroid).
+%   plus fields brank and freq (Hz; mean frequency centroid over the axes).
 % volumes: struct, one entry per volume, in the order of the direction table:
 %   shapeIndex : shape (waveform) played by the volume
 %   bval       : nominal b-value (s/mm^2)
 %   brank      : b-tensor rank (1 = LTE, 3 = STE)
-%   freq       : frequency of the shape (Hz; 0 for PGSE)
+%   freq       : frequency of the shape (Hz; mean frequency centroid)
 %   dir        : direction vector, or Euler angles with optIn.EulAng = 1
 %   Also saved to <filename>_volumes_<gradient time>us.mat
 %
 % protocol: struct describing the dMRI protocol, one entry per shape:
 %   freqs   : OGSE frequency per shape (Hz). Use a pos value for freq tuned
-%             bipolar and a neg value for standard OGSE.
+%             bipolar and a neg value for standard OGSE. For STE, any
+%             non-zero value gives spectrally isotropic STE (STE_SI, sign
+%             ignored), which can lengthen the gradient time of all shapes.
 %   branks  : b-tensor rank per shape (1 = LTE, 3 = STE)
 %   bvals   : cell array, b-values per shape (s/mm^2)
 %   dirs    : cell array, number of directions per b-value
@@ -201,7 +203,7 @@ for n=1:length(freqs)
     params.freqSearchMode = freqSearchAll(n);
     waveforms{n} = genDiffGradWaveforms(gtime,mb,branks(n),freqs(n),dirFact,params);
     waveforms{n}.brank = branks(n);
-    waveforms{n}.freq = (freqs(n)>0)*mean(waveforms{n}.freqCentroid); % 0 for PGSE
+    waveforms{n}.freq = mean(waveforms{n}.freqCentroid); % measured, also for PGSE and STE at freqs = 0
     gMaxAll(n) = max(sqrt(sum(waveforms{n}.GAll.^2,2)));
     % Save waveform to file
     fname_a = sprintf('%s_shape%d_%dus_rank%d_freq%d', filename, n, round(gtime*1000), branks(n), round(waveforms{n}.freq));
