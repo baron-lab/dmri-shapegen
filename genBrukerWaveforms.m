@@ -21,6 +21,9 @@ function [waveforms, shapeNumber] = genBrukerWaveforms(filename, protocol, hardw
 % hardware: preset name (see scannerPresets) or a struct with fields
 %   Gmax [mT/m], risetime [us] (or Smax [mT/m/ms]), tsep [ms].
 %
+% optIn: optional struct. Fields include EulAng, staticSTE, steTypef0, refGrad,
+%   and dirOpt (GFO cost function and hyperparameters, see genDir).
+%
 % See example_genBrukerWaveforms.m for a full example.
 
 if nargin<3
@@ -72,6 +75,12 @@ if isfield(optIn,"steTypef0") && ~isempty(optIn.steTypef0)
     end
     params.steTypef0 = optIn.steTypef0;
 end
+if isfield(optIn,"dirOpt")
+    % GFO options for direction counts without a built-in table (see genDir)
+    dirOpt = optIn.dirOpt;
+else
+    dirOpt = [];
+end
 if isfield(protocol,"freqSearchAll") && ~isempty(protocol.freqSearchAll)
     freqSearchAll = protocol.freqSearchAll;
 else
@@ -80,6 +89,23 @@ end
 
 if isempty(filename)
     filename = 'test';
+end
+
+% GFO is only needed for STE with Euler angles (more than 1 direction), or
+% if dirOpt.costS2 is a GFO mode and a direction count has no built-in table
+builtinDirs = [1 2 3 4 6 9 10];
+useEul = isfield(optIn,"EulAng") && isequal(optIn.EulAng, 1);
+gfoS2 = isfield(dirOpt,"costS2") && ~isempty(dirOpt.costS2) && ~strcmp(dirOpt.costS2, 'builtin');
+for n = 1:length(dirs)
+    steRot = useEul && branks(n) > 1.5;
+    needGFO = (steRot && any(dirs{n} > 1)) || ...
+              (~steRot && gfoS2 && any(~ismember(dirs{n}, builtinDirs)));
+    if needGFO && exist('GFO_generateSet', 'file') ~= 2
+        error(['Shape %d needs the GFO toolbox on the path (STE with Euler angles, or a GFO\n' ...
+               'dirOpt.costS2 with direction counts other than %s).\n' ...
+               'Get it from https://github.com/Neurophysics-CFIN/GFO and addpath its root folder.'], ...
+               n, mat2str(builtinDirs))
+    end
 end
 
 % Set ogse types
@@ -175,12 +201,12 @@ for n=1:length(freqs)
         % optIn.EulAng specifies whether optimization/output is in terms of dirvec or euler angles
         if optIn.EulAng == 1
             if branks(n) > 1.5 
-                dirOut_a = genDir(dirs{n}(nd),1,1);
+                dirOut_a = genDir(dirs{n}(nd),1,1,dirOpt);
             else
-                dirOut_a = genDir(dirs{n}(nd),1,0);
+                dirOut_a = genDir(dirs{n}(nd),1,0,dirOpt);
             end
         else
-                dirOut_a = genDir(dirs{n}(nd),0,0);
+                dirOut_a = genDir(dirs{n}(nd),0,0,dirOpt);
         end
         dirScale_a = repmat(sqrt(bvals{n}(nd)/mb), dirs{n}(nd), 1);
         dirScale_b = shapeScale(n)*dirScale_a; % this is scaling the psd does, because the waveforms are normalized
