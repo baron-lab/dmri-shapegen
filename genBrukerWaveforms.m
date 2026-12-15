@@ -258,11 +258,15 @@ volumes = 1:size(dirOut,1); DutyCycle   = dirOut(:,4); DiffShapes  = dirOut(:,5)
 
 figure
 hold on
-h = gscatter(volumes, DutyCycle, categorical(DiffShapes), 'rgbcm', 'o^sdp', 8, 'filled');
-
-% Build legend labels manually
-numShapes = numel(unique(DiffShapes));
-legendLabels = arrayfun(@(x) sprintf('Shape %d', x), 1:numShapes, 'UniformOutput', false);
+% One scatter series per shape (plain scatter: no extra toolbox needed)
+shapeIDs = unique(DiffShapes);
+colors = 'rgbcm'; markers = 'o^sdp';
+h = gobjects(numel(shapeIDs),1);
+for k = 1:numel(shapeIDs)
+    idx = DiffShapes == shapeIDs(k);
+    h(k) = scatter(volumes(idx), DutyCycle(idx), 64, colors(mod(k-1,5)+1), markers(mod(k-1,5)+1), 'filled');
+end
+legendLabels = arrayfun(@(x) sprintf('Shape %d', x), shapeIDs, 'UniformOutput', false);
 
 legend(h, legendLabels, 'Location','bestoutside');
 xlabel('Volume index'); ylabel('Duty cycle (b-value)');
