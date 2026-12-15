@@ -1,49 +1,64 @@
-function [waveforms, shapeNumber] = genBrukerWaveforms(filename,freqs, branks, bvals, dirs, hardware, optIn)
+function [waveforms, shapeNumber] = genBrukerWaveforms(filename, protocol, hardware, optIn)
 %
-% freqs: use a pos value for freq tuned bipolar and a neg value for
-% standard OGSE.
+% protocol: struct describing the dMRI protocol, one entry per shape:
+%   freqs   : OGSE frequency per shape (Hz). Use a pos value for freq tuned
+%             bipolar and a neg value for standard OGSE.
+%   branks  : b-tensor rank per shape (1 = LTE, 3 = STE)
+%   bvals   : cell array, b-values per shape (s/mm^2)
+%   dirs    : cell array, number of directions per b-value
+%   Optional:
+%   OGSEtypes     : per shape. 0: standard. 1: frequency tuned bipolar.
+%                   2: OGSE with 0 Hz component. Overrides the sign of freqs.
+%   freqSearchAll : per shape. If the b-value is not achievable: 0 reduce
+%                   frequency (default), 1 add periods.
+%
+% e.g., for a typical OGSE scan with several frequencies
+%   protocol.freqs   = [0,               30,              60];
+%   protocol.branks  = [1,               1,               1];
+%   protocol.bvals   = {[0, 1000, 2500], [0, 1000, 2500], [0, 1000, 2500]};
+%   protocol.dirs    = {[3, 10,    10],  [3, 10,    10],  [3, 10,    10]};
 %
 % hardware: preset name (see scannerPresets) or a struct with fields
 %   Gmax [mT/m], risetime [us] (or Smax [mT/m/ms]), tsep [ms].
-%
-% e.g., for a typical OGSE scan with several frequencies
-%   freqs   = [0,               30,              60];
-%   branks  = [1,               1,               1];
-%   bvals   = {[0, 1000, 2500], [0, 1000, 2500], [0, 1000, 2500]};
-%   dirs    = {[3, 10,    10],  [3, 10,    10],  [3, 10,    10]};   
 
 if nargin == 0
     filename = [];
     % Code for testing. 
     if (1)
         % Might be appropriate for ex vivo
-        % freqs   = [0,               35,              66];
-        % branks  = [1,               1,               1];
-        % bvals   = {[0, 2250, 4500], [2250, 4500], [2250, 4500]};
-        % dirs    = {[10, 10,    10],  [10,    10],  [10,    10]};
+        % protocol.freqs   = [0,               35,              66];
+        % protocol.branks  = [1,               1,               1];
+        % protocol.bvals   = {[0, 2250, 4500], [2250, 4500], [2250, 4500]};
+        % protocol.dirs    = {[10, 10,    10],  [10,    10],  [10,    10]};
         %
         % DoD sequence
-        freqs   = [0,               57,              -119];
-        branks  = [1,               1,               1];
-        bvals   = {[0, 1000, 2450], [0, 1000, 2450],    [1000, 2450]};
-        dirs    = {[4, 10,   10],   [4, 10,   10],      [10,   10]};
+        protocol.freqs   = [0,               57,              -119];
+        protocol.branks  = [1,               1,               1];
+        protocol.bvals   = {[0, 1000, 2450], [0, 1000, 2450],    [1000, 2450]};
+        protocol.dirs    = {[4, 10,   10],   [4, 10,   10],      [10,   10]};
         %
         % For testing efficient dir scheme vs DoD sequence
-        % optIn.freqSearchAll = [0 1 1];
-        % freqs   = [0,               -58,              -119];
-        % branks  = [1,               1,               1];
-        % bvals   = {[0, 1000, 2450], [1000, 2450],    [1000, 2450]};
-        % dirs    = {[6, 40,   40],   [40,   40],      [40,   40]};
+        % protocol.freqSearchAll = [0 1 1];
+        % protocol.freqs   = [0,               -58,              -119];
+        % protocol.branks  = [1,               1,               1];
+        % protocol.bvals   = {[0, 1000, 2450], [1000, 2450],    [1000, 2450]};
+        % protocol.dirs    = {[6, 40,   40],   [40,   40],      [40,   40]};
     else
-        freqs   = [0,               0];
-        branks  = [3,               1];
-        bvals   = {[4500],   [0, 2250, 4500]};
-        dirs    = {[30],     [6, 40,    40]}; 
+        protocol.freqs   = [0,               0];
+        protocol.branks  = [3,               1];
+        protocol.bvals   = {[4500],   [0, 2250, 4500]};
+        protocol.dirs    = {[30],     [6, 40,    40]}; 
     end
     hardware = '9insert';
-elseif nargin<6
+elseif nargin<3
     error('insufficient number of input arguments')
 end
+
+% Unpack protocol
+freqs  = protocol.freqs;
+branks = protocol.branks;
+bvals  = protocol.bvals;
+dirs   = protocol.dirs;
 
 % Set default parameters
 params.staticSTE = 0; % This makes it so STE is always along z, which is here for backwards
@@ -67,10 +82,10 @@ if isfield(optIn,"staticSTE") && ~isempty(optIn.staticSTE)
         params.brank3Scale = 'single';
     end
 end
-if isfield(optIn,"OGSEtypes") && ~isempty(optIn.OGSEtypes)
+if isfield(protocol,"OGSEtypes") && ~isempty(protocol.OGSEtypes)
     % 0: standard. 1: frequency tuned bipolar (default). 2: OGSE with 0 Hz component
     % same size as "freqs" input
-    OGSEtypes = optIn.OGSEtypes;
+    OGSEtypes = protocol.OGSEtypes;
 else
     OGSEtypes = (freqs >= 0);
 end
@@ -84,8 +99,8 @@ if isfield(optIn,"steTypef0") && ~isempty(optIn.steTypef0)
     end
     params.steTypef0 = optIn.steTypef0;
 end
-if isfield(optIn,"freqSearchAll") && ~isempty(optIn.freqSearchAll)
-    freqSearchAll = optIn.freqSearchAll;
+if isfield(protocol,"freqSearchAll") && ~isempty(protocol.freqSearchAll)
+    freqSearchAll = protocol.freqSearchAll;
 else
     freqSearchAll = zeros(size(freqs));
 end
