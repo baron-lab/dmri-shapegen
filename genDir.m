@@ -1,83 +1,123 @@
-function dirs = genDir(ndir, Euler, STE)
-    switch ndir
-    case 10
-        % optimal 6 dir for generating high b, plus scaled tetrahedral
-        % some are made negative to distribute the directions more evenly
-        % accross a sphere, which is supposed to help for FSL EDDY
-        dirs = [-sqrt(2/3)*[1 1 1];
-        [1, 1, 0];
-        -sqrt(2/3)*[1 1 -1];
-        -[1, -1, 0];
-        [1, 0, 1];
-        sqrt(2/3)*[1 -1 1];
-        -[0, 1, 1];
-        sqrt(2/3)*[-1 1 1];
-        [1, 0, -1];
-        [0, 1, -1]];
-    case 9
-        % see  https://doi.org/10.1002/mrm.26055
-        c1 = 1/sqrt(2);
-        dirs = [1, 0, 0;
-        0, c1, c1;
-        0, c1, -c1;
-        0, 1, 0;
-        c1, 0, c1;
-        c1, 0 , -c1;
-        0, 0, 1;
-        c1, c1, 0;
-        c1, -c1, 0];
-    case 6
-        % icosahedral. see  https://doi.org/10.1002/mrm.27959
-        % See also: ISMRM 2022 abstract 0514. Can be used for rapid ufa with actual MK computation
-        c1 = sqrt((5-sqrt(5))/10);
-        c2 = sqrt((5+sqrt(5))/10);
-        dirs = [0, c1, c2;
-        0, c1, -c2;
-        c1, c2, 0;
-        c1, -c2, 0;
-        c2, 0, c1;
-        -c2, 0 , c1];
-    case 4
-        % tetrahedral
-        dirs = [1, 1, 1;
-        -1, 1, 1;
-        1, -1, 1;
-        1, 1, -1];
-        dirs = dirs/sqrt(3);
-    case 3
-        % orthogonal. Distribute gradients to reduce heating
-        dirs = [1, 1, -0.5;
-        -0.5, 1, 1;
-        1, -0.5, 1];
-        dirs = dirs/1.5; % normalize
-    case 2
-        % should only be done if b=0
-        dirs = [1 0 0;
-            -1 0 0];
-    case 1
-        % should only be done if b=0
-        dirs = [1, 1, 1]/sqrt(3); %  Chosen to be compatible with efficient direction schemes
-    otherwise
-        % For LTE (and STE wout Euler), dirs optimized to cover full
-        % sphere (SO2)
-        % For STE with Euler, dirs optimized based on SO3  
-        % Both optimizations from https://doi.org/10.1002/mrm.70489
-        if STE == 1 && Euler == 1
-            [t, x, y, z]  = isotropic_SO3(ndir, 'electro');
-            dirs = QuatToEulerZYX(t, x, y, z);
-        else
-            [dirs,~] = isotropic_S2(ndir,'electro',[],[],[]);
-            dirs(2:2:end,:) = -dirs(2:2:end,:); % Negate odd vecs to cover full sphere
-        end
-    end
+function dirs = genDir(ndir, Euler, STE, dirOpt)
+% dirs = genDir(ndir, Euler, STE, dirOpt)
+%
+% ndir  : number of directions
+% Euler : 1 to output Euler angles (ZYX: yaw, pitch, roll), 0 for vectors
+% STE   : 1 for spherical tensor encoding (rotations matter), 0 for LTE
+% dirOpt: (optional) options for counts without a built-in table
+%         (other than 1, 2, 3, 4, 6, 9, 10), and for STE with Euler angles
+%         (always optimized on SO3 for ndir > 1).
+%   costS2     : method for direction vectors (LTE, or STE without Euler).
+%                'builtin' (default): spiral phylotaxis start refined by
+%                  electrostatic repulsion (no extra toolbox needed).
+%                'ESRS2': GFO toolbox. ('GFOS2' is not offered: it fails in
+%                  GFO because util.legendreP is missing from the toolbox.)
+%   costSO3    : GFO mode for STE with Euler angles (rotations on SO3).
+%                'GFOD2' (default, recommended), 'GFO', 'ESRD2', 'ESR'
+%   The GFO toolbox (https://github.com/Neurophysics-CFIN/GFO) must be on
+%   the path for STE with Euler angles (ndir > 1), or when costS2 is a GFO
+%   mode and ndir has no built-in table.
+%   Lmax, s, kappa : GFO hyperparameters. Leave empty for GFO defaults,
+%                    or give all three.
+%   useLibrary : 0 (default) to always optimize. 1 to load GFO's
+%                precomputed set when it exists (only with default
+%                hyperparameters). Faster, but library sets can differ
+%                slightly from a fresh optimization.
 
+    if nargin < 4
+        dirOpt = [];
+    end
+    dirOpt = setDirOptDefaults(dirOpt);
+
+    % STE with Euler angles: rotations optimized on SO3 with the GFO toolbox
+    % (https://github.com/Neurophysics-CFIN/GFO) for any count > 1. The
+    % tables below only spread one waveform axis, not full rotations.
+    rotSO3 = (STE == 1 && Euler == 1 && ndir > 1);
+    if rotSO3
+        R = gfoRotations(ndir, 'SO3', dirOpt);
+        dirs = RotMatToEulerZYX(permute(R, [3 1 2]));
+    else
+        switch ndir
+        case 10
+            % optimal 6 dir for generating high b, plus scaled tetrahedral
+            % some are made negative to distribute the directions more evenly
+            % accross a sphere, which is supposed to help for FSL EDDY
+            dirs = [-sqrt(2/3)*[1 1 1];
+            [1, 1, 0];
+            -sqrt(2/3)*[1 1 -1];
+            -[1, -1, 0];
+            [1, 0, 1];
+            sqrt(2/3)*[1 -1 1];
+            -[0, 1, 1];
+            sqrt(2/3)*[-1 1 1];
+            [1, 0, -1];
+            [0, 1, -1]];
+        case 9
+            % see  https://doi.org/10.1002/mrm.26055
+            c1 = 1/sqrt(2);
+            dirs = [1, 0, 0;
+            0, c1, c1;
+            0, c1, -c1;
+            0, 1, 0;
+            c1, 0, c1;
+            c1, 0 , -c1;
+            0, 0, 1;
+            c1, c1, 0;
+            c1, -c1, 0];
+        case 6
+            % icosahedral. see  https://doi.org/10.1002/mrm.27959
+            % See also: ISMRM 2022 abstract 0514. Can be used for rapid ufa with actual MK computation
+            c1 = sqrt((5-sqrt(5))/10);
+            c2 = sqrt((5+sqrt(5))/10);
+            dirs = [0, c1, c2;
+            0, c1, -c2;
+            c1, c2, 0;
+            c1, -c2, 0;
+            c2, 0, c1;
+            -c2, 0 , c1];
+        case 4
+            % tetrahedral
+            dirs = [1, 1, 1;
+            -1, 1, 1;
+            1, -1, 1;
+            1, 1, -1];
+            dirs = dirs/sqrt(3);
+        case 3
+            % orthogonal. Distribute gradients to reduce heating
+            dirs = [1, 1, -0.5;
+            -0.5, 1, 1;
+            1, -0.5, 1];
+            dirs = dirs/1.5; % normalize
+        case 2
+            % should only be done if b=0
+            dirs = [1 0 0;
+                -1 0 0];
+        case 1
+            % should only be done if b=0
+            dirs = [1, 1, 1]/sqrt(3); %  Chosen to be compatible with efficient direction schemes
+        otherwise
+            % Dirs optimized to cover full sphere (S2): built-in electrostatic
+            % repulsion by default, or GFO.
+            if strcmp(dirOpt.costS2, 'builtin')
+                dirs = estaticDirs(ndir);
+            else
+                R = gfoRotations(ndir, 'S2', dirOpt);
+                dirs = reshape(R(:,3,:), 3, []).'; % GFO S2 sets rotate z onto each direction
+            end
+            % Negate every 2nd vector to cover the full sphere (both methods
+            % optimize antipodally symmetric sets). Does not change b-values,
+            % but helps FSL eddy separate eddy-current fields (as for 10 dirs).
+            dirs(2:2:end,:) = -dirs(2:2:end,:);
+        end
+
+    end
     %Normalize if using dirvec
-    if STE ~= 1 || Euler ~= 1
+    if ~rotSO3
         dirs = dirs/max(sqrt(sum(dirs.^2,2)));
     end
 
     % If output is Euler angles, convert dirvec
-    if Euler == 1 && [STE == 0 || length(dirs) < 11]
+    if Euler == 1 && ~rotSO3
         R_dirvec = DirVecs2RotMats(dirs);
         dirs = RotMatToEulerZYX(R_dirvec);
     end
@@ -99,14 +139,92 @@ function dirs = genDir(ndir, Euler, STE)
     end
 end
 
-function eul = QuatToEulerZYX(t,x,y,z)
-    % Ensure inputs are column vectors
-    t = t(:); x = x(:); y = y(:); z = z(:);
-    % Compute Euler angles
-    yaw   = atan2(2*(t.*z + x.*y), 1 - 2*(y.^2 + z.^2)); % Z axis
-    pitch = asin(2*(t.*y - z.*x));                     % Y axis
-    roll  = atan2(2*(t.*x + y.*z), 1 - 2*(x.^2 + y.^2)); % X axis
-    eul = [yaw, pitch, roll];  % In radians
+function dirOpt = setDirOptDefaults(dirOpt)
+    defaults = struct('costSO3', 'GFOD2', 'costS2', 'builtin', ...
+        'Lmax', [], 's', [], 'kappa', [], 'useLibrary', 0);
+    for f = fieldnames(defaults)'
+        if ~isfield(dirOpt, f{1}) || isempty(dirOpt.(f{1}))
+            dirOpt.(f{1}) = defaults.(f{1});
+        end
+    end
+end
+
+function dirs = estaticDirs(ndir)
+    % Directions on the sphere: spiral phylotaxis starting guess
+    % (https://doi.org/10.1002/mrm.22898) refined by electrostatic repulsion
+    % (antipodally symmetric). The first direction is fixed at [0 0 1].
+    thetx0 = pi/2*sqrt((0:ndir-1)/ndir);
+    phix0 = 0:2.4:2.4*ndir-1.2;
+    x0 = [phix0', thetx0'];
+    if ndir <= 60
+        % Refine initial guess via electrostatic repulsion
+        options = optimoptions('fminunc','Display','notify');
+        x = fminunc(@(x) estaticCost(x),x0(2:end,:),options);
+    else
+        % Gains from optimization over spiral phylotaxis are negligible
+        % for many directions
+        x = x0(2:end,:);
+    end
+    dirs = toCart([[0,0];x]);
+end
+
+function C = estaticCost(phiThet)
+    % use spherical coordinates to define directions. Only phi and theta
+    % required. We also fix a direction at [0 0] to make convergence more
+    % stable.
+    phiThet = [[0 0]; phiThet];
+    pos = toCart(phiThet);
+    pos = [-pos;pos];
+    C = 0;
+    for n=1:size(pos,1)
+        for m=n+1:size(pos,1)
+            C = C + 1/sum((pos(n,:) - pos(m,:)).^2);
+        end
+    end
+    C = C/size(pos,1)^2/1000;
+end
+
+function pos = toCart(phiThet)
+    pos = sin(phiThet(:,2));
+    pos = [pos.*cos(phiThet(:,1)),pos.*sin(phiThet(:,1)),cos(phiThet(:,2))];
+end
+
+function R = gfoRotations(ndir, space, dirOpt)
+    % 3x3xN rotation matrices from the GFO toolbox (space: 'SO3' or 'S2'):
+    % precomputed library set when available, otherwise optimized.
+    if strcmp(space, 'SO3')
+        mode = dirOpt.costSO3;
+        valid = {'GFOD2', 'GFO', 'ESRD2', 'ESR'};
+        allowed = valid;
+    else
+        mode = dirOpt.costS2;
+        valid = {'ESRS2'}; % GFOS2 fails upstream (util.legendreP missing in GFO)
+        allowed = [{'builtin'}, valid];
+    end
+    if ~ismember(mode, valid)
+        error('dirOpt.cost%s must be one of: %s. Got ''%s''.', space, strjoin(allowed, ', '), mode)
+    end
+    if exist('GFO_generateSet', 'file') ~= 2
+        error(['%d directions with dirOpt.cost%s = ''%s'' needs the GFO toolbox on the path.\n' ...
+               'Get it from https://github.com/Neurophysics-CFIN/GFO and addpath its root folder.'], ndir, space, mode)
+    end
+    hyper = {dirOpt.Lmax, dirOpt.s, dirOpt.kappa};
+    nGiven = sum(~cellfun(@isempty, hyper));
+    if nGiven == 0
+        libFile = fullfile(fileparts(which('library.loadSet')), sprintf('%s_%04d', mode, ndir));
+        if dirOpt.useLibrary && exist(libFile, 'file')
+            fprintf('  INFO: loading %d-direction %s set from GFO library\n', ndir, mode)
+            R = library.loadSet(ndir, mode);
+        else
+            fprintf('  INFO: optimizing %d-direction %s set with GFO\n', ndir, mode)
+            R = GFO_generateSet(ndir, mode);
+        end
+    elseif nGiven == 3
+        fprintf('  INFO: optimizing %d-direction %s set with GFO (Lmax=%g, s=%g, kappa=%g)\n', ndir, mode, hyper{:})
+        R = GFO_generateSet(ndir, mode, hyper{:});
+    else
+        error('dirOpt: give all of Lmax, s and kappa, or none (GFO defaults)')
+    end
 end
 
 function R_all = DirVecs2RotMats(D)
