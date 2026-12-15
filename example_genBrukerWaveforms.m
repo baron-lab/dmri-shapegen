@@ -1,5 +1,6 @@
-% Example: generate the waveforms and direction table for a DoD
-% (diffusion-weighted OGSE) protocol for the dtiEpiFreeShapes sequence.
+% Example: generate the waveforms and direction table for a protocol with
+% STE, LTE PGSE and LTE OGSE (frequency tuned bipolar, 60 Hz), for the
+% dtiEpiFreeShapes sequence.
 %
 % Output files are written to the "output" folder (created if missing),
 % prefixed with "filename".
@@ -7,10 +8,10 @@
 %% dMRI protocol (one column per shape)
 % freqs: OGSE frequency (Hz). Positive = frequency tuned bipolar,
 %        negative = standard OGSE, 0 = PGSE.
-protocol.freqs   = [0,               57,              -119];
-protocol.branks  = [1,               1,               1];      % 1 = LTE, 3 = STE
-protocol.bvals   = {[0, 1000, 2450], [0, 1000, 2450], [1000, 2450]};   % s/mm^2
-protocol.dirs    = {[4, 10,   10],   [4, 10,   10],   [10,   10]};     % directions per b-value
+protocol.freqs   = [0,        0,               60];
+protocol.branks  = [3,        1,               1];               % 1 = LTE, 3 = STE
+protocol.bvals   = {[2000],   [0, 1000, 2000], [0, 1000, 2000]}; % s/mm^2
+protocol.dirs    = {[30],     [6, 40,   40],   [6, 40,   40]};   % directions per b-value
 
 %% Scanner hardware
 % Use a lab preset (see scannerPresets) ...
@@ -33,25 +34,23 @@ outDir = 'output';
 if ~exist(outDir, 'dir')
     mkdir(outDir);
 end
-filename = fullfile(outDir, 'DoD');   % prefix for all output files
+filename = fullfile(outDir, 'example');   % prefix for all output files
 [waveforms, volumes] = genBrukerWaveforms(filename, protocol, hardware, optIn);
 
 %% Other protocols to try (replace the protocol above)
-% Might be appropriate for ex vivo
-%   protocol.freqs   = [0,               35,              66];
+% Efficient direction scheme (LTE only, 4/6/10 directions): several axes play
+% at full amplitude at once, so the net gradient exceeds Gmax (sqrt(2)*Gmax
+% for 6 or 10 directions, sqrt(3)*Gmax for 4) and gradient times are shorter. Enable efficient direction schemes in the
+% sequence GUI. Not available when the protocol includes STE.
+%   protocol.freqs   = [0,               57,              -119];
 %   protocol.branks  = [1,               1,               1];
-%   protocol.bvals   = {[0, 2250, 4500], [2250, 4500],    [2250, 4500]};
-%   protocol.dirs    = {[10, 10,   10],  [10,   10],      [10,   10]};
+%   protocol.bvals   = {[0, 1000, 2450], [0, 1000, 2450], [1000, 2450]};
+%   protocol.dirs    = {[4, 10,   10],   [4, 10,   10],   [10,   10]};
 %
-% Efficient direction scheme vs DoD sequence
+% Similar protocol with 40 directions (not efficient). freqSearchAll = 1
+% adds OGSE periods instead of lowering the frequency to reach the b-value.
 %   protocol.freqSearchAll = [0 1 1];
 %   protocol.freqs   = [0,               -58,             -119];
 %   protocol.branks  = [1,               1,               1];
 %   protocol.bvals   = {[0, 1000, 2450], [1000, 2450],    [1000, 2450]};
 %   protocol.dirs    = {[6, 40,   40],   [40,   40],      [40,   40]};
-%
-% STE + LTE (30 STE rotations need GFO on the path when optIn.EulAng = 1)
-%   protocol.freqs   = [0,               0];
-%   protocol.branks  = [3,               1];
-%   protocol.bvals   = {[4500],          [0, 2250, 4500]};
-%   protocol.dirs    = {[30],            [6, 40,   40]};
