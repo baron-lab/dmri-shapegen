@@ -34,7 +34,7 @@ if ~exist(outDir, 'dir')
     mkdir(outDir);
 end
 filename = fullfile(outDir, 'DoD');   % prefix for all output files
-[waveforms, shapeNumber] = genBrukerWaveforms(filename, protocol, hardware, optIn);
+[waveforms, volumes] = genBrukerWaveforms(filename, protocol, hardware, optIn);
 
 %% Other protocols to try (replace the protocol above)
 % Might be appropriate for ex vivo

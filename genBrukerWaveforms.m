@@ -1,4 +1,15 @@
-function [waveforms, shapeNumber] = genBrukerWaveforms(filename, protocol, hardware, optIn)
+function [waveforms, volumes] = genBrukerWaveforms(filename, protocol, hardware, optIn)
+%
+% Outputs:
+% waveforms: cell array, one struct per shape (see genDiffGradWaveforms),
+%   plus fields brank and freq (Hz; 0 for PGSE, else mean frequency centroid).
+% volumes: struct, one entry per volume, in the order of the direction table:
+%   shapeIndex : shape (waveform) played by the volume
+%   bval       : nominal b-value (s/mm^2)
+%   brank      : b-tensor rank (1 = LTE, 3 = STE)
+%   freq       : frequency of the shape (Hz; 0 for PGSE)
+%   dir        : direction vector, or Euler angles with optIn.EulAng = 1
+%   Also saved to <filename>_volumes_<gradient time>us.mat
 %
 % protocol: struct describing the dMRI protocol, one entry per shape:
 %   freqs   : OGSE frequency per shape (Hz). Use a pos value for freq tuned
@@ -189,9 +200,11 @@ for n=1:length(freqs)
     params.OGSEtype = OGSEtypes(n);
     params.freqSearchMode = freqSearchAll(n);
     waveforms{n} = genDiffGradWaveforms(gtime,mb,branks(n),freqs(n),dirFact,params);
+    waveforms{n}.brank = branks(n);
+    waveforms{n}.freq = (freqs(n)>0)*mean(waveforms{n}.freqCentroid); % 0 for PGSE
     gMaxAll(n) = max(sqrt(sum(waveforms{n}.GAll.^2,2)));
     % Save waveform to file
-    fname_a = sprintf('%s_shape%d_%dus_rank%d_freq%d', filename, n, round(gtime*1000), branks(n), (freqs(n)>0)*round(mean(waveforms{n}.freqCentroid)));
+    fname_a = sprintf('%s_shape%d_%dus_rank%d_freq%d', filename, n, round(gtime*1000), branks(n), round(waveforms{n}.freq));
     if isempty(waveforms{n}.Ghalves{2})
         saveBrukerWaveform(fname_a,waveforms{n}.Ghalves{1},waveforms{n}.params.dt/1000,params.tsep/1000);
     else
@@ -224,7 +237,10 @@ for n=1:length(freqs)
         end
         dirScale_a = repmat(sqrt(bvals{n}(nd)/mb), dirs{n}(nd), 1);
         dirScale_b = shapeScale(n)*dirScale_a; % this is scaling the psd does, because the waveforms are normalized
-        dirOut = cat(1,dirOut,[dirOut_a, dirScale_b, repmat(n,dirs{n}(nd),1)]);
+        % Columns: dir (3), scale, shape | per-volume info (not written to the
+        % table): b-value, b-tensor rank, frequency
+        dirOut = cat(1,dirOut,[dirOut_a, dirScale_b, repmat(n,dirs{n}(nd),1), ...
+            repmat([bvals{n}(nd), branks(n), waveforms{n}.freq], dirs{n}(nd), 1)]);
         % Compute gradient duty cycle factor
         dutyScl = cat(1,dutyScl,sum(abs(waveforms{n}.GAll(:)))*dirScale_a);
     end
@@ -254,7 +270,7 @@ end
 dirOut = sortDirs(dirOut,dutyScl);
 
 % Figure to show interleaving for QA
-volumes = 1:size(dirOut,1); DutyCycle   = dirOut(:,4); DiffShapes  = dirOut(:,5);
+volIdx = 1:size(dirOut,1); DutyCycle   = dirOut(:,4); DiffShapes  = dirOut(:,5);
 
 figure
 hold on
@@ -264,7 +280,7 @@ colors = 'rgbcm'; markers = 'o^sdp';
 h = gobjects(numel(shapeIDs),1);
 for k = 1:numel(shapeIDs)
     idx = DiffShapes == shapeIDs(k);
-    h(k) = scatter(volumes(idx), DutyCycle(idx), 64, colors(mod(k-1,5)+1), markers(mod(k-1,5)+1), 'filled');
+    h(k) = scatter(volIdx(idx), DutyCycle(idx), 64, colors(mod(k-1,5)+1), markers(mod(k-1,5)+1), 'filled');
 end
 legendLabels = arrayfun(@(x) sprintf('Shape %d', x), shapeIDs, 'UniformOutput', false);
 
@@ -272,9 +288,13 @@ legend(h, legendLabels, 'Location','bestoutside');
 xlabel('Volume index'); ylabel('Duty cycle (b-value)');
 title('Diffusion acquisition scheme'); grid on;
 
-% Added this variable to easily identify the shape number in matlab for direction vector
-shapeNumber = int32(dirOut(:,5));
-save(sprintf('%s_shapeinds_%dus.mat',filename,round(gtime*1000)),'shapeNumber');
+% Per-volume information, in the order of the direction table
+volumes.shapeIndex = dirOut(:,5);
+volumes.bval       = dirOut(:,6);
+volumes.brank      = dirOut(:,7);
+volumes.freq       = dirOut(:,8);
+volumes.dir        = dirOut(:,1:3);
+save(sprintf('%s_volumes_%dus.mat',filename,round(gtime*1000)),'volumes');
 
 % Save directions file
 if length(filename)>3 && strcmp(filename(end-3:end), '.dat')
@@ -300,8 +320,6 @@ if dirFact > 1
 end
 fprintf('gradient time is %.2f ms.\n', gtime)
 fprintf('params.Gmax = %f; actual Gmax = %f\n', params.Gmax, max(gMaxAll))
-% Added this variable to easily identify the shape number in matlab for direction vector
-shapeNumber = int32(dirOut(:,5));
 end
 
 function hw = checkHardware(hardware)
