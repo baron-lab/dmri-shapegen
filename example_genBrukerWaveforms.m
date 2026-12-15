@@ -20,6 +20,13 @@ hardware = '9insert';
 
 %% Options
 optIn.EulAng = 0;   % 0: directions as vectors. 1: Euler angles (rotations, e.g., for STE)
+% Direction sets for counts other than 1, 2, 3, 4, 6, 9, 10 are optimized.
+% STE with Euler angles always uses the GFO toolbox
+% (https://github.com/Neurophysics-CFIN/GFO), which must then be on the
+% path. Defaults shown; see help genDir.
+% optIn.dirOpt.costS2     = 'builtin'; % LTE directions. 'ESRS2' to use GFO
+% optIn.dirOpt.costSO3    = 'GFOD2';   % STE with Euler angles
+% optIn.dirOpt.useLibrary = 0;         % 1: use GFO precomputed sets when available
 
 %% Run
 outDir = 'output';
@@ -36,14 +43,14 @@ filename = fullfile(outDir, 'DoD');   % prefix for all output files
 %   protocol.bvals   = {[0, 2250, 4500], [2250, 4500],    [2250, 4500]};
 %   protocol.dirs    = {[10, 10,   10],  [10,   10],      [10,   10]};
 %
-% Efficient direction scheme vs DoD sequence (40 directions needs GFO on the path)
+% Efficient direction scheme vs DoD sequence
 %   protocol.freqSearchAll = [0 1 1];
 %   protocol.freqs   = [0,               -58,             -119];
 %   protocol.branks  = [1,               1,               1];
 %   protocol.bvals   = {[0, 1000, 2450], [1000, 2450],    [1000, 2450]};
 %   protocol.dirs    = {[6, 40,   40],   [40,   40],      [40,   40]};
 %
-% STE + LTE (30 and 40 directions need GFO on the path)
+% STE + LTE (30 STE rotations need GFO on the path when optIn.EulAng = 1)
 %   protocol.freqs   = [0,               0];
 %   protocol.branks  = [3,               1];
 %   protocol.bvals   = {[4500],          [0, 2250, 4500]};
