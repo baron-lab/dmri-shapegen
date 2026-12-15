@@ -10,7 +10,7 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
 %  bval = target b-value (s/mm^2) 
 %  brank = target rank of b-tensor. e.g., use 3 for spherical tensor 
 %           encoding (STE), or 1 for standard linear tensor encoding (LTE).
-%           Must be one of {1,2,3}
+%           Must be 1 or 3 (2, planar tensor encoding, is not supported yet)
 %  freq = OGSE frequency (Hz)
 %  dirFact = scaling factor of net grad based on dir scheme. e.g., a 4
 %             direction tetrahedral scheme has a factor of sqrt(3), and a 6
@@ -44,7 +44,7 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
 %       'net'   : treat params.Gmax as the net gradient amplitude
 %                 considering all channels together. Required if the
 %                 waveform will be rotated. This is done automatically for
-%                 DDE (i.e., brank=2).
+%                 PTE (i.e., brank=2).
 %
 
 
@@ -123,8 +123,9 @@ function out = genDiffGradWaveforms(gtime,bval,brank,freq,dirFact,params)
               G = [-Ghalves{1}; zeros(Nsep,1); Ghalves{1}];
           end
       elseif (brank > 1.5) && (brank<2.5)
-          % Double diffusion encoding (DDE)
-          error('TODO: code DDE. Use something similar to qmastrap for f=0. Can use DODE for f>0')
+          % Planar tensor encoding (PTE). Not implemented yet.
+          % TODO: use something similar to qmastrap for f=0. Can use DODE for f>0
+          error('Planar tensor encoding (PTE, brank = 2) is not supported yet. Use brank = 1 (LTE) or 3 (STE).')
           % Scale so that rotations do not cause gradient overshoots
           Gnet = sqrt(max(sum(G.^2,2)));
           G = G/Gnet;
