@@ -665,7 +665,7 @@ G = [trap1; zeros(Nsep,1); -trap1; 0];
 centMin = getCentroid(G,dt);
 if centMin > freq
     error('requested centroid impossible. Requested = %.1f. Minimum = %.1f\n', ...
-        centroidIn, centMin)
+        freq, centMin)
 end
 
 % Increase frequency, checking if we've gotten to the max
