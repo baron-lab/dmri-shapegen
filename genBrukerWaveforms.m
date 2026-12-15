@@ -1,7 +1,10 @@
-function [waveforms, shapeNumber] = genBrukerWaveforms(filename,freqs, branks, bvals, dirs, gradID, optIn)
-% 
+function [waveforms, shapeNumber] = genBrukerWaveforms(filename,freqs, branks, bvals, dirs, hardware, optIn)
+%
 % freqs: use a pos value for freq tuned bipolar and a neg value for
 % standard OGSE.
+%
+% hardware: preset name (see scannerPresets) or a struct with fields
+%   Gmax [mT/m], risetime [us] (or Smax [mT/m/ms]), tsep [ms].
 %
 % e.g., for a typical OGSE scan with several frequencies
 %   freqs   = [0,               30,              60];
@@ -37,7 +40,7 @@ if nargin == 0
         bvals   = {[4500],   [0, 2250, 4500]};
         dirs    = {[30],     [6, 40,    40]}; 
     end
-    gradID = '9insert';
+    hardware = '9insert';
 elseif nargin<6
     error('insufficient number of input arguments')
 end
@@ -48,28 +51,11 @@ params.staticSTE = 0; % This makes it so STE is always along z, which is here fo
 params.brank3Scale = 'net'; % The paravision pulse sequence rotates STE (brank=3) encodings, so we need
                             % to account for that here.
 
-% Set parameters based on gradient parameters
-switch gradID
-    case '9insert'
-        % Bruker 9.4 T with gradient insert
-        risetime = 150*1.05; % us
-        params.Gmax = 950; % mT/m. Don't go right to max because of gradient duty cycle issues
-        params.Smax = 950/risetime*1000; % mT/m/ms. Not using actual hardware Gmax to be slightly conservative
-        params.tsep = 7; % ms
-    case 'xmr'
-        risetime = 185*1.05; % us
-        params.Gmax = 375; % mT/m. Don't go right to max because of gradient duty cycle issues
-        params.Smax = 375/risetime*1000; % mT/m/ms. Not using actual hardware Gmax (450) to be slightly conservative
-        params.tsep = 7; % ms
-    case '15insert'
-        % Bruker 15.2 T with gradient insert
-        risetime = 150*1.05; % us
-        params.Gmax = 1000; % mT/m. Don't go right to max because of gradient duty cycle issues
-        params.Smax = params.Gmax/risetime*1000; % mT/m/ms. Not using actual hardware Gmax to be slightly conservative
-        params.tsep = 7; % ms
-    otherwise
-        error('Unknown scannerID')
-end
+% Set parameters based on gradient hardware
+hw = checkHardware(hardware);
+params.Gmax = hw.Gmax; % mT/m
+params.Smax = hw.Smax; % mT/m/ms
+params.tsep = hw.tsep; % ms
 
 % Check extra inputs. 
 if ~exist("optIn","var")
@@ -97,12 +83,6 @@ if isfield(optIn,"steTypef0") && ~isempty(optIn.steTypef0)
         warning('steTypef0==1 NOT recommended, since the paravision pulse sequence now rotates STE waveforms');
     end
     params.steTypef0 = optIn.steTypef0;
-end
-if isfield(optIn,"Gmax") && ~isempty(optIn.Gmax)
-    params.Gmax = optIn.Gmax;
-end
-if isfield(optIn,"tsep") && ~isempty(optIn.tsep)
-    params.tsep = optIn.tsep;
 end
 if isfield(optIn,"freqSearchAll") && ~isempty(optIn.freqSearchAll)
     freqSearchAll = optIn.freqSearchAll;
@@ -290,4 +270,32 @@ fprintf('gradient time is %.2f ms.\n', gtime)
 fprintf('params.Gmax = %f; actual Gmax = %f\n', params.Gmax, max(gMaxAll))
 % Added this variable to easily identify the shape number in matlab for direction vector
 shapeNumber = int32(dirOut(:,5));
+end
+
+function hw = checkHardware(hardware)
+% Resolve the hardware input (preset name or struct) and validate it.
+if ischar(hardware) || isstring(hardware)
+    hw = scannerPresets(char(hardware));
+elseif isstruct(hardware)
+    hw = hardware;
+else
+    error('hardware must be a preset name (see scannerPresets) or a struct')
+end
+for f = {'Gmax', 'tsep'}
+    if ~isfield(hw, f{1}) || isempty(hw.(f{1}))
+        error('hardware struct is missing field "%s"', f{1})
+    end
+end
+hasRise = isfield(hw, 'risetime') && ~isempty(hw.risetime);
+hasSmax = isfield(hw, 'Smax') && ~isempty(hw.Smax);
+if hasRise && hasSmax
+    error('hardware struct: give either risetime [us] or Smax [mT/m/ms], not both')
+elseif hasRise
+    hw.Smax = hw.Gmax/hw.risetime*1000; % mT/m/ms
+elseif ~hasSmax
+    error('hardware struct is missing field "risetime" [us] (or "Smax" [mT/m/ms])')
+end
+if any([hw.Gmax, hw.Smax, hw.tsep] <= 0)
+    error('hardware Gmax, risetime/Smax and tsep must be positive')
+end
 end
