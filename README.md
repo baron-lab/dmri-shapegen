@@ -3,41 +3,34 @@
 MATLAB tools to generate diffusion gradient waveforms and the matching gradient
 direction table for a full diffusion MRI protocol on Bruker scanners.
 
-It supports linear tensor encoding (including oscillating gradient spin echo,
-OGSE) and spherical tensor encoding.
-
 dmri-shapegen builds a scanner-ready protocol with:
 - Bruker gradient waveform files and the gradient direction table, ready for the sequence.
 - One common gradient time for all shapes (waveforms) of the protocol.
 - b-value scaling per shell.
 - Volume ordering that spreads the gradient duty cycle over the scan.
 - Oscillating gradients: frequency-tuned bipolar (FTB) and standard OGSE.
-- Spherical tensor encoding (STE), rotated per volume, including spectrally
-  isotropic STE (STE_SI).
+- Spherical tensor encoding (STE), including spectrally isotropic STE, which can brotated per volume.
+- Capabilities to use Euler engales for rotations instead of a direction vector.
 
 It is meant to be used with the **dtiEpiFreeShapes** pulse sequence
-(<https://github.com/baron-lab/dtiEpiFreeShapes>). The sequence repository is
+(<https://github.com/baron-lab/dtiEpiFreeShapes>) compatible with Paravision 360. The sequence repository is
 private because of Bruker license restrictions; to request access, contact
 Dr. Corey Baron (<corey.baron@uwo.ca>).
 
 ## Requirements
 
 - MATLAB (tested on R2024b) with the Optimization Toolbox.
+Optional:
 - Signal Processing Toolbox, only for STE with frequency > 0 (STE_SI).
-- Optional: the [GFO toolbox](https://github.com/Neurophysics-CFIN/GFO), only
-  in the cases listed in [Direction tables](#direction-tables). Add its root
+- The [GFO toolbox](https://github.com/Neurophysics-CFIN/GFO), only
+  for Euler rotations (see cases [Direction tables](#direction-tables)). Add its root
   folder to the path (`addpath`); see its README for its own requirements.
 
 ## Quick start
 
-```matlab
-addpath('/path/to/dmri-shapegen')
-example_genBrukerWaveforms   % writes the files to ./output
-```
-
-[`example_genBrukerWaveforms.m`](example_genBrukerWaveforms.m) runs a protocol
+Check 'example_genBrukerWaveforms' for a quick example. [`example_genBrukerWaveforms.m`](example_genBrukerWaveforms.m) runs a protocol
 with three shapes (STE, LTE PGSE, LTE FTB at 60 Hz) and includes other
-protocols to try, among them an efficient direction scheme. The main call is:
+protocols to try, The main call is:
 
 ```matlab
 [waveforms, volumes] = genBrukerWaveforms(filename, protocol, hardware, optIn);
@@ -50,7 +43,7 @@ more b-values. Fields have one entry per shape:
 
 | Field    | Meaning |
 |----------|---------|
-| `freqs`  | Frequency (Hz). `0`: PGSE. LTE: positive = frequency-tuned bipolar, negative = standard OGSE. STE: any non-zero value gives STE_SI (sign ignored). |
+| `freqs`  | Frequency (Hz). `0`: PGSE. LTE: positive = frequency-tuned bipolar, negative = standard OGSE. STE: any non-zero value gives STE_SI. |
 | `branks` | b-tensor rank. `1`: linear (LTE). `3`: spherical (STE). |
 | `bvals`  | Cell array: b-values of the shape (s/mm²). |
 | `dirs`   | Cell array: number of directions for each b-value. |
@@ -62,12 +55,11 @@ protocol.bvals  = {[2000],   [0, 1000, 2000], [0, 1000, 2000]};
 protocol.dirs   = {[30],     [6, 40,   40],   [6, 40,   40]};
 ```
 
-Planar tensor encoding (PTE, `branks = 2`) is not supported yet. Optional fields
-(`OGSEtypes`, `freqSearchAll`) are described in `help genBrukerWaveforms`.
+Planar tensor encoding (PTE, `branks = 2`) is not supported.
 
 ## Defining the scanner hardware
 
-Use a preset for the scanners in our lab (`'9insert'`, `'xmr'`, `'15insert'`;
+Use a preset for the scanners in CFMM lab (`'9insert'`, `'xmr'`, `'15insert'`;
 see `help scannerPresets`), or define your own:
 
 ```matlab
@@ -91,11 +83,13 @@ duration does not depend on `Gmax`; with `Smax` it does.
 | `steTypef0` | STE design for frequency 0. See `help genDiffGradWaveforms`. |
 | `dirOpt`    | Direction set options. See [Direction tables](#direction-tables) and `help genDir`. |
 
+Optional fields (`OGSEtypes`, `freqSearchAll`) are described in `help genBrukerWaveforms`.
+
 ## Direction tables
 
 - **1, 2, 3, 4, 6, 9, 10 directions:** built-in tables. 4 and 10 are efficient
-  schemes. Use with caution.
-- **Other counts (LTE, or STE without Euler angles):** a spiral starting set
+  schemes. (Documentation incoming)
+- **Other counts:** a spiral starting set
   refined by electrostatic repulsion (built in). Set
   `optIn.dirOpt.costS2 = 'ESRS2'` to use GFO instead.
 - **STE with Euler angles (`EulAng = 1`):** rotations
